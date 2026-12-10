@@ -1,0 +1,6 @@
+#!/scratch/work/tranq8/sagp_analysis/narrative/2026-10-05-1053/rerun-stage4/venv/bin/python
+import sys
+from numpy.f2py.f2py2e import main
+if __name__ == '__main__':
+    sys.argv[0] = sys.argv[0].removesuffix('.exe')
+    sys.exit(main())

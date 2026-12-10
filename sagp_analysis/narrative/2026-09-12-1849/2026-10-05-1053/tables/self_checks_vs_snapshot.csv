@@ -1,0 +1,5 @@
+check,n,max_abs_diff
+ap_native vs snapshot identification_per_run,800,1.1102230246251565e-16
+ap_sobol vs snapshot identification_per_run,800,1.1102230246251565e-16
+n_pred_active vs snapshot identification_per_run,800,0.0
+y_199 vs snapshot final_regret_per_run,880,1.7763568394002505e-15

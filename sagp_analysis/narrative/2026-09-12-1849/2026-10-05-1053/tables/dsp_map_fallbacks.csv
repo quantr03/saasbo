@@ -1,0 +1,81 @@
+family,seed,n_exception,exception_t,n_adam,first_exception_t
+aligned3,00,1,167,0,167
+aligned3,01,0,,2,-1
+aligned3,02,2,86 148,4,86
+aligned3,03,0,,0,-1
+aligned3,04,1,174,2,174
+aligned3,05,0,,2,-1
+aligned3,06,1,199,3,199
+aligned3,07,0,,1,-1
+aligned3,08,2,188 199,6,188
+aligned3,09,0,,0,-1
+aligned10,00,0,,4,-1
+aligned10,01,0,,0,-1
+aligned10,02,0,,3,-1
+aligned10,03,2,153 197,0,153
+aligned10,04,0,,0,-1
+aligned10,05,0,,1,-1
+aligned10,06,0,,0,-1
+aligned10,07,2,154 195,1,154
+aligned10,08,1,153,1,153
+aligned10,09,1,175,0,175
+anti_aligned,00,0,,7,-1
+anti_aligned,01,0,,32,-1
+anti_aligned,02,0,,0,-1
+anti_aligned,03,1,135,3,135
+anti_aligned,04,0,,6,-1
+anti_aligned,05,0,,0,-1
+anti_aligned,06,0,,1,-1
+anti_aligned,07,0,,0,-1
+anti_aligned,08,1,107,1,107
+anti_aligned,09,0,,1,-1
+decoupled,00,0,,2,-1
+decoupled,01,0,,3,-1
+decoupled,02,0,,0,-1
+decoupled,03,0,,8,-1
+decoupled,04,0,,11,-1
+decoupled,05,0,,2,-1
+decoupled,06,0,,1,-1
+decoupled,07,0,,0,-1
+decoupled,08,0,,5,-1
+decoupled,09,0,,0,-1
+interaction_g0.00,00,2,159 199,2,159
+interaction_g0.00,01,1,97,1,97
+interaction_g0.00,02,0,,5,-1
+interaction_g0.00,03,4,167 175 176 189,8,167
+interaction_g0.00,04,4,103 137 148 191,1,103
+interaction_g0.00,05,0,,5,-1
+interaction_g0.00,06,3,141 164 195,1,141
+interaction_g0.00,07,0,,0,-1
+interaction_g0.00,08,1,190,0,190
+interaction_g0.00,09,0,,1,-1
+interaction_g0.25,00,2,141 180,4,141
+interaction_g0.25,01,0,,0,-1
+interaction_g0.25,02,3,108 125 138,0,108
+interaction_g0.25,03,0,,2,-1
+interaction_g0.25,04,5,121 157 184 185 186,10,121
+interaction_g0.25,05,0,,6,-1
+interaction_g0.25,06,2,96 171,7,96
+interaction_g0.25,07,0,,0,-1
+interaction_g0.25,08,0,,0,-1
+interaction_g0.25,09,2,151 182,1,151
+interaction_g0.50,00,1,170,6,170
+interaction_g0.50,01,1,136,1,136
+interaction_g0.50,02,0,,3,-1
+interaction_g0.50,03,4,83 87 90 145,10,83
+interaction_g0.50,04,0,,5,-1
+interaction_g0.50,05,0,,1,-1
+interaction_g0.50,06,2,139 162,10,139
+interaction_g0.50,07,0,,1,-1
+interaction_g0.50,08,0,,0,-1
+interaction_g0.50,09,0,,0,-1
+interaction_g0.75,00,0,,0,-1
+interaction_g0.75,01,0,,0,-1
+interaction_g0.75,02,0,,0,-1
+interaction_g0.75,03,0,,1,-1
+interaction_g0.75,04,0,,2,-1
+interaction_g0.75,05,0,,6,-1
+interaction_g0.75,06,1,172,0,172
+interaction_g0.75,07,6,150 166 177 190 191 193,9,150
+interaction_g0.75,08,3,149 153 199,0,149
+interaction_g0.75,09,3,140 144 182,3,140

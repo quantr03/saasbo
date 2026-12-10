@@ -1,0 +1,35 @@
+table,result,max_rel_diff
+cost_by_method_device.csv,identical,0.0
+cost_total_hours_by_method.csv,identical,0.0
+cost_twin_by_device.csv,identical,0.0
+diagnostics_by_method.csv,identical,0.0
+diagnostics_by_method_family.csv,identical,0.0
+effects_by_family.csv,"numeric max rel diff, 0 text cells differ",3.648073773422262e-16
+effects_per_unit.csv,"numeric max rel diff, 0 text cells differ",7.771561172376096e-16
+effects_pooled.csv,"numeric max rel diff, 0 text cells differ",1.1102230246251565e-16
+final_regret_per_run.csv,"numeric max rel diff, 0 text cells differ",2.845303858888153e-16
+final_regret_t199.csv,"numeric max rel diff, 0 text cells differ",2.47249625883577e-16
+g3.csv,"numeric max rel diff, 0 text cells differ",1.1102230246251565e-16
+gate_exclusion_rate_vs_t.csv,identical,0.0
+gate_reason_breakdown.csv,identical,0.0
+identification_by_cell.csv,identical,0.0
+identification_by_cell_family.csv,identical,0.0
+identification_by_gate_status.csv,identical,0.0
+identification_by_prior_family.csv,identical,0.0
+identification_per_run.csv,"numeric max rel diff, 0 text cells differ",2.3686377348194056e-16
+identification_ranking.csv,identical,0.0
+identification_vs_t_median.csv,identical,0.0
+inventory.csv,"numeric max rel diff, 560 text cells differ",0.0
+inventory_summary.csv,identical,0.0
+paired_wilcoxon_final_regret.csv,identical,0.0
+pr1_sign_agreement.csv,"numeric max rel diff, 0 text cells differ",1.1102230246251565e-16
+pr3_twin_medians.csv,"numeric max rel diff, 0 text cells differ",3.3306690738754696e-16
+pr4_identification_twin_pairs.csv,identical,0.0
+r2_readouts_per_run_t.csv,"numeric max rel diff, 0 text cells differ",4.440892098500626e-16
+r2_readouts_vs_t_median.csv,"numeric max rel diff, 0 text cells differ",2.220446049250313e-16
+regret_curves_median_iqr.csv,identical,0.0
+sanity_cross_method.csv,identical,0.0
+sanity_per_run.csv,identical,0.0
+sanity_prior_code.csv,identical,0.0
+sanity_summary.csv,identical,0.0
+sanity_twin_pairing.csv,identical,0.0

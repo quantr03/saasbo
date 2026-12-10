@@ -1,0 +1,305 @@
+% objective_families.tex -- high-level math summary of the decoupled and
+% interaction synthetic objective families (synthobj). Numbers are taken from
+% synthobj/families.py and docs/thesis/tables/tab_decoupled.tex.
+\documentclass[11pt]{article}
+\usepackage[margin=0.9in]{geometry}
+\usepackage{amsmath,amssymb,booktabs}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\Enu}{\operatorname{\mathbb{E}}_\nu}
+\newcommand{\Varnu}{\operatorname{\mathrm{Var}}_\nu}
+\newcommand{\Covnu}{\operatorname{\mathrm{Cov}}_\nu}
+\newcommand{\ft}{\tilde f}
+\newcommand{\fstar}{f^\star}
+\newcommand{\code}[1]{\begingroup\def\_{\textunderscore\allowbreak}\texttt{#1}\endgroup}
+\setlength{\belowcaptionskip}{6pt}
+
+\begin{document}
+\begin{center}
+  {\LARGE The \code{decoupled} and \code{interaction} objective families\par}
+  \vspace{4pt}
+  {\large A high-level mathematical summary\par}
+  \vspace{4pt}
+  5 October 2026
+\end{center}
+
+\begin{abstract}
+\noindent Both families are synthetic test functions on ${[0,1]}^D$ built so
+that the things a surrogate is meant to recover (which coordinates matter, how
+much, and whether the function is additive) are known exactly. The
+\code{decoupled} family keeps the function exactly additive but makes two
+natural notions of coordinate relevance disagree. The \code{interaction} family
+keeps those notions in agreement but moves a controlled fraction $\gamma$ of
+the variance into pairwise interactions. Implementation details and proofs are
+in the thesis appendix (\code{docs/thesis/}, sections A1--A2).
+\end{abstract}
+
+%-----------------------------------------------------------------------------
+\section{Shared construction}
+
+\paragraph{Domain and reference measure.} Inputs are $x\in{[0,1]}^D$ with
+$D=100$. All means and variances are taken under the uniform measure
+$\nu=U{[0,1]}^D$.\footnote{In code, $\nu$ is applied through a 64-node
+Gauss--Legendre rule per coordinate. Every identity below is exact under that
+rule and holds under the true uniform measure to quadrature accuracy.}
+
+\paragraph{General form.} Every objective in both families has the form
+\begin{equation}\label{eq:form}
+  f(x)=\sum_{i\in S}f_i(x_i)+\sum_{(i,j)\in I}h_{ij}(x_i,x_j),
+\end{equation}
+where $S\subset\{1,\dots,D\}$ is the \emph{active set} and $I$ is a set of
+\emph{disjoint} coordinate pairs inside $S$. The family fixes the size of $S$
+and the shape of each term. The seed fixes which coordinates are active, so
+index position carries no information. $f$ ignores every coordinate outside
+$S$.
+
+\paragraph{Main effects.} Each main effect is a scaled, normalized
+one-dimensional random function,
+\begin{equation}\label{eq:main}
+  f_i=\sqrt{s_i}\;\ft_i,
+  \qquad
+  \Enu\ft_i=0,\quad \Varnu\ft_i=1,
+\end{equation}
+where $\ft_i$ is a Mat\'ern-$5/2$ Gaussian-process sample path with
+lengthscale $\ell_i$, centred and rescaled to unit variance. The rescaling is
+applied to the realized draw, so $\Varnu f_i=s_i$ holds exactly, not just in
+expectation.
+
+\paragraph{Interactions.} A pair $(i,j)\in I$ carries the product term
+\begin{equation}\label{eq:h}
+  h_{ij}(x_i,x_j)=c_{ij}\,u_i(x_i)\,u_j(x_j),
+\end{equation}
+where $u_i,u_j$ are fresh draws normalized as in~\eqref{eq:main}, independent
+of $f_i$ and $f_j$. Because $\nu$ is a product measure and the factors are
+centred,
+\[
+  \Enu[h_{ij}\mid x_i]=\Enu[h_{ij}\mid x_j]=0,
+  \qquad
+  \Enu[h_{ij}\,f_k]=0\ \ \forall k,
+  \qquad
+  \Varnu h_{ij}=c_{ij}^2=:s_{ij}.
+\]
+So $h_{ij}$ is a pure second-order term: it adds nothing to any coordinate's
+main effect.
+
+\paragraph{Variance budget.} Every pair of terms in~\eqref{eq:form} is
+uncorrelated, so the variances add, and every family normalizes the total to one:
+\begin{equation}\label{eq:budget}
+  \Varnu f=\sum_{i\in S}s_i+\gamma=1,
+  \qquad
+  \gamma:=\sum_{(i,j)\in I}s_{ij}.
+\end{equation}
+Hence $s_i$ is exactly the first-order Sobol index of $x_i$, and $\gamma$ is
+exactly the share of variance due to interactions.
+
+\paragraph{Observations and the optimum.} A query returns
+$y=f(x)+\varepsilon$ with $\varepsilon\sim\mathcal N(0,0.1^2)$, so the noise
+variance is $1\%$ of the signal variance. Bayesian optimization maximizes $f$.
+The blocks of~\eqref{eq:form} act on disjoint coordinates, so the maximum
+separates:
+\[
+  \fstar=\sum_{i\ \text{unpaired}}\max_{x_i}f_i(x_i)
+        +\sum_{(i,j)\in I}\max_{x_i,x_j}\bigl[f_i(x_i)+f_j(x_j)+h_{ij}(x_i,x_j)\bigr].
+\]
+Each 1-D maximum is exact. Each 2-D maximum comes from a grid scan refined
+by L-BFGS-B. Regret is therefore measured against a known $\fstar$.
+
+\paragraph{Two notions of relevance.} The \emph{variance share} $s_i$ measures
+how much $f$ varies because of $x_i$. The \emph{slope share}
+\[
+  g_i=\frac{\Enu\bigl[{(f_i')}^2\bigr]}{\sum_{k\in S}\Enu\bigl[{(f_k')}^2\bigr]}
+\]
+measures how fast it varies. For a Mat\'ern-$5/2$ component they are linked
+through the lengthscale:
+\begin{equation}\label{eq:slope}
+  \Enu\bigl[{(f_i')}^2\bigr]\approx s_i\cdot\frac{5}{3\,\ell_i^2\,v(\ell_i)},
+  \qquad
+  v(\ell)=1-\operatorname{\mathbb{E}}_{x,x'\sim U[0,1]}\,k_\ell(x,x'),
+\end{equation}
+with equality in expectation over the draw. The theoretical slope share is
+therefore
+\[
+  g_i^{\mathrm{th}}\propto\frac{s_i}{\ell_i^2\,v(\ell_i)},
+\]
+so a short lengthscale buys far more slope per unit of variance. This matters because the
+thesis's surrogates place the sparsity prior either on per-coordinate
+amplitudes $a_i^2$, which track $s_i$, or on inverse squared lengthscales
+$\rho_i=\ell_i^{-2}$ (as SAASBO does), which track slope. They also use either
+an additive or a product kernel. The two families probe these two design axes
+one at a time.
+
+%-----------------------------------------------------------------------------
+\section{The \code{decoupled} family}
+
+\paragraph{Specification.} $|S|=8$ and $I=\varnothing$, so $\gamma=0$ and the
+objective is exactly additive:
+\[
+  f(x)=\sum_{i\in S}\sqrt{s_i}\;\ft_i(x_i).
+\]
+The eight active coordinates fill a $2\times2$ factorial design of
+\emph{strength} (variance share) by \emph{roughness} (lengthscale), with two
+coordinates per cell:
+\begin{center}
+\begin{tabular}{lcc}
+  \toprule
+  & $\ell=1.5$ (smooth) & $\ell=0.08$ (rough) \\
+  \midrule
+  $s=0.21$ (strong) & strong--smooth & strong--rough \\
+  $s=0.04$ (weak)   & weak--smooth   & weak--rough \\
+  \bottomrule
+\end{tabular}
+\end{center}
+The shares sum to $4(0.21)+4(0.04)=1$. Membership of each cell is fixed by
+rank, and the coordinates that fill the cells are redrawn at every seed. For
+scale: $\ell=1.5$ is wider than the domain, so a smooth component is nearly
+linear or gently curved (as $\ell\to\infty$ it tends to
+$\pm\sqrt{12}\,(x-\tfrac12)$). At $\ell=0.08$ a component oscillates many
+times across $[0,1]$.
+
+\paragraph{The two rankings cross.} Table~\ref{tab:decoupled}
+evaluates~\eqref{eq:slope} cell by cell. By variance the ranking is
+strong $>$ weak, whatever the lengthscale. By slope it is
+\[
+  \text{strong--rough}>\text{weak--rough}>\text{strong--smooth}>\text{weak--smooth}.
+\]
+The informative comparison is weak--rough against strong--smooth. The weak--rough
+coordinate has $0.04/0.21\approx0.19$ times the variance, yet about $4.4$
+times the slope share. The reason is the slope per unit variance,
+$5/(3\ell^2v(\ell))$, which is $\approx317$ at $\ell=0.08$ and $\approx13.8$
+at $\ell=1.5$. That factor of $\approx23$ outweighs the factor of $5.25$
+between the two shares.
+
+\begin{table}[h]
+  \centering
+  \caption{Per-coordinate quantities in each cell of \code{decoupled}. The
+  first four numeric columns are closed form. The last is the realized slope
+  share averaged over seeds $0$--$9$ of the study grid, and it follows the
+  theoretical order. Each cell holds two coordinates, so each share column
+  sums to $1/2$.}\label{tab:decoupled}
+  \begin{tabular}{lccccc}
+    \toprule
+    cell & $s_i$ & $\ell_i$ & $s_i\cdot\dfrac{5}{3\ell_i^2v(\ell_i)}$
+         & $g_i^{\mathrm{th}}$ & mean realized $g_i$ \\
+    \midrule
+    strong--rough  & 0.21 & 0.08 & 66.53 & 0.4025 & 0.3857 \\
+    weak--rough    & 0.04 & 0.08 & 12.67 & 0.0767 & 0.0848 \\
+    strong--smooth & 0.21 & 1.50 &  2.90 & 0.0175 & 0.0233 \\
+    weak--smooth   & 0.04 & 1.50 &  0.55 & 0.0033 & 0.0063 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{What it isolates.} Additivity holds exactly and the support is
+unambiguous: all eight active coordinates carry $s_i\ge0.04$, and the other
+92 carry nothing. The only open question is \emph{in which sense} a coordinate
+is relevant, and the answer depends on the sense. A prior on amplitudes
+$a_i^2$ should rank strong above weak, while a prior on $\rho_i=\ell_i^{-2}$ is
+pulled towards rough above smooth. Their recovered rankings must separate on this
+family, which is what makes it the test of \emph{prior placement}.
+
+%-----------------------------------------------------------------------------
+\section{The \code{interaction} family ($\gamma$ sweep)}
+
+\paragraph{Specification.} $|S|=5$, every $\ell_i=0.5$, and $I$ consists of two
+disjoint pairs drawn inside $S$, which leaves four paired coordinates and one
+unpaired. Five variants, \code{interaction\_g0.00} to \code{interaction\_g0.75},
+set $\gamma\in\{0,\,0.10,\,0.25,\,0.50,\,0.75\}$, split equally:
+\[
+  s_i=\frac{1-\gamma}{5},
+  \qquad
+  s_{ij}=\frac{\gamma}{2},
+  \qquad
+  c_{ij}=\sqrt{\gamma/2},
+\]
+\[
+  f_\gamma(x)=\sqrt{\tfrac{1-\gamma}{5}}\sum_{i\in S}\ft_i(x_i)
+             +\sqrt{\tfrac{\gamma}{2}}\sum_{(i,j)\in I}u_i(x_i)\,u_j(x_j).
+\]
+
+\paragraph{One seed, one interpolation.} At a fixed seed, the active set, the
+pairs and every raw draw ($\ft_i$, $u_i$, $u_j$) are identical across all five
+values of $\gamma$; only the weights move. Define
+\[
+  A(x)=\frac{1}{\sqrt5}\sum_{i\in S}\ft_i(x_i),
+  \qquad
+  B(x)=\frac{1}{\sqrt2}\sum_{(i,j)\in I}u_i(x_i)\,u_j(x_j).
+\]
+Then $\Varnu A=\Varnu B=1$ and $\Covnu(A,B)=0$, and
+\begin{equation}\label{eq:interp}
+  f_\gamma=\sqrt{1-\gamma}\;A+\sqrt{\gamma}\;B .
+\end{equation}
+$A$ is additive and $B$ is a pure interaction with no first-order part. The
+best additive approximation of $f_\gamma$ in $L^2(\nu)$ is the sum of its
+first-order ANOVA terms, which is $\sqrt{1-\gamma}\,A$. Its residual variance
+is exactly $\gamma$. So $\gamma$ is precisely the fraction of the variance
+that no additive model can represent, and the sweep is a dose--response in
+that one quantity.
+
+\paragraph{How the shares move.} The \emph{total} Sobol index of a coordinate
+counts every term it appears in: $T_i=s_i+s_{ij}$ for a paired coordinate and
+$T_i=s_i$ for the unpaired one.
+\begin{center}
+\begin{tabular}{cccccc}
+  \toprule
+  $\gamma$ & $s_i$ & $s_{ij}$ & $c_{ij}$ & $T_i$ (paired) & $T_i$ (unpaired) \\
+  \midrule
+  0.00 & 0.20 & 0     & 0     & 0.200 & 0.20 \\
+  0.10 & 0.18 & 0.050 & 0.224 & 0.230 & 0.18 \\
+  0.25 & 0.15 & 0.125 & 0.354 & 0.275 & 0.15 \\
+  0.50 & 0.10 & 0.250 & 0.500 & 0.350 & 0.10 \\
+  0.75 & 0.05 & 0.375 & 0.612 & 0.425 & 0.05 \\
+  \bottomrule
+\end{tabular}
+\end{center}
+As $\gamma$ grows, a paired coordinate matters \emph{more} in total but shows a
+\emph{smaller} main effect. An additive surrogate sees only the shrinking
+first-order part.
+
+\paragraph{What stays fixed.} The support $S$ does not change: for every
+$\gamma<1$ each active coordinate keeps a positive first-order share. The two
+notions of relevance also agree throughout: all lengthscales and all main
+shares are equal, so $g_i^{\mathrm{th}}=1/5$ at every $\gamma$. The
+$\gamma=0$ variant is the control. Its pairs are still drawn and built, with
+$c_{ij}=0$, so it shares the code path and the random stream of the rest of
+the sweep, and any difference from a $\gamma>0$ variant is attributable to
+$\gamma$ alone.
+
+\paragraph{The optimum.} By~\eqref{eq:interp},
+$\fstar_\gamma=\max_x\bigl[\sqrt{1-\gamma}\,A(x)+\sqrt{\gamma}\,B(x)\bigr]$,
+which is not linear in $\gamma$. On the archived study grid (thesis A2), the
+median $\fstar$ rises with $\gamma$ and the spread across seeds widens. The
+maximum of $c_{ij}u_iu_j$ over the unit square depends on both draws at once.
+
+\paragraph{What it isolates.} \emph{Kernel structure}. Relevance is
+unambiguous, but an additive kernel is misspecified by exactly $\gamma$ of the
+variance, while a product kernel can represent the pairs. The sweep asks how
+much that misspecification costs, and whether a sparsity prior still recovers
+the right support once most of the function is no longer additive.
+
+%-----------------------------------------------------------------------------
+\section{Side by side}
+
+\begin{center}
+\small
+\begin{tabular}{lll}
+  \toprule
+  & \code{decoupled} & \code{interaction} \\
+  \midrule
+  active coordinates $|S|$ & 8 & 5 \\
+  interaction pairs $I$ & none & 2 disjoint, inside $S$ \\
+  lengthscales & $1.5$ or $0.08$ & $0.5$ for all \\
+  main shares $s_i$ & $0.21$ or $0.04$ & $(1-\gamma)/5$ each \\
+  interaction share $\gamma$ & $0$ & $0,\ 0.10,\ 0.25,\ 0.50,\ 0.75$ \\
+  additive? & exactly & only at $\gamma=0$ \\
+  variance vs.\ slope ranking & disagree & agree \\
+  design axis probed & prior placement ($a_i^2$ vs.\ $\rho_i$) & kernel structure (additive vs.\ product) \\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+\noindent Source: the \code{FAMILIES} registry in \code{synthobj/families.py}.
+Both families use $D=100$, noise standard deviation $0.1$, and ten seeds per
+variant in the study grid.
+
+\end{document}

@@ -1,0 +1,9 @@
+family,additive-amplitude,additive-amplitude_r2d2,additive-lengthscale,additive-lengthscale_r2d2,dsp_map,oracle_S,product-amplitude,product-amplitude_r2d2,product-lengthscale,product-lengthscale_r2d2
+aligned10,0.0,0.0,0.0,0.0,0.0,0.119,0.0,0.0,0.0,0.0
+aligned3,0.001,0.0,0.0,0.0,0.0,0.236,0.0,0.0,0.0,0.0
+anti_aligned,0.0,0.0,0.0,0.0,0.0,0.1,0.0,0.0,0.0,0.0
+decoupled,0.0,0.0,0.0,0.0,0.0,0.077,0.0,0.0,0.0,0.0
+interaction_g0.00,0.0,0.0,0.0,0.0,0.0,0.16,0.0,0.0,0.0,0.0
+interaction_g0.25,0.005,0.0,0.012,0.0,0.0,0.10200000000000001,0.0,0.0,0.0,0.0
+interaction_g0.50,0.013000000000000001,0.0,0.016999999999999998,0.0,0.0,0.149,0.0,0.0,0.0,0.0
+interaction_g0.75,0.014000000000000002,0.0,0.014000000000000002,0.0,0.0,0.08499999999999999,0.0,0.0,0.0,0.0

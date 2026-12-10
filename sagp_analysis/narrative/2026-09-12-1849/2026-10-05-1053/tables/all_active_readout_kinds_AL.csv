@@ -1,0 +1,7 @@
+method,kind,readouts,status_ok,median_n_pred_active
+additive-lengthscale,off-S rho < 1 (ell_off > 1),1,0,79.0
+additive-lengthscale,1 <= off-S rho < 10,2,0,73.0
+additive-lengthscale,off-S rho >= 10 (ell_off < 0.32),226,163,100.0
+additive-lengthscale_r2d2,off-S rho < 1 (ell_off > 1),1803,1743,75.0
+additive-lengthscale_r2d2,1 <= off-S rho < 10,1099,1042,100.0
+additive-lengthscale_r2d2,off-S rho >= 10 (ell_off < 0.32),1065,867,100.0

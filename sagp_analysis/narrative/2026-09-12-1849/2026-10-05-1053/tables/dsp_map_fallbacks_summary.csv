@@ -1,0 +1,9 @@
+family,exception_rows,adam_rows,min_exception_t
+aligned10,6,10,153
+aligned3,7,20,86
+anti_aligned,2,51,107
+decoupled,0,32,-1
+interaction_g0.00,15,24,97
+interaction_g0.25,14,30,96
+interaction_g0.50,8,37,83
+interaction_g0.75,13,21,140

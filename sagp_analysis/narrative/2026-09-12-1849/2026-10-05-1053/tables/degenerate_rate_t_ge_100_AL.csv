@@ -1,0 +1,17 @@
+method,family,readouts,frac_ge50,median_n_pred_active
+additive-lengthscale,aligned10,1000,0.0,8.0
+additive-lengthscale,aligned3,1000,0.167,3.0
+additive-lengthscale,anti_aligned,1000,0.014,5.0
+additive-lengthscale,decoupled,1000,0.0,5.0
+additive-lengthscale,interaction_g0.00,1000,0.0,5.0
+additive-lengthscale,interaction_g0.25,1000,0.0,5.0
+additive-lengthscale,interaction_g0.50,1000,0.003,5.0
+additive-lengthscale,interaction_g0.75,1000,0.006,4.0
+additive-lengthscale_r2d2,aligned10,1000,0.397,38.0
+additive-lengthscale_r2d2,aligned3,1000,0.002,8.0
+additive-lengthscale_r2d2,anti_aligned,1000,0.366,30.0
+additive-lengthscale_r2d2,decoupled,1000,0.859,96.0
+additive-lengthscale_r2d2,interaction_g0.00,1000,0.022,13.0
+additive-lengthscale_r2d2,interaction_g0.25,1000,0.293,12.0
+additive-lengthscale_r2d2,interaction_g0.50,1000,0.206,6.0
+additive-lengthscale_r2d2,interaction_g0.75,1000,0.278,3.0

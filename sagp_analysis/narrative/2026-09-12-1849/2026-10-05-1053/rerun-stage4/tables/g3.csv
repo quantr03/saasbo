@@ -1,0 +1,13 @@
+criterion,statistic,n,value,rule,fires
+(a),"median Delta, pooled",320,0.4565253042530996,abs(value) >= 0.3,True
+(a),"median Delta, product-lengthscale_r2d2",80,0.49176233585180334,abs(value) >= 0.3,True
+(a),"median Delta, additive-lengthscale_r2d2",80,0.5084782801438807,abs(value) >= 0.3,True
+(a),"median Delta, product-amplitude_r2d2",80,0.5018044232625777,abs(value) >= 0.3,True
+(a),"median Delta, additive-amplitude_r2d2",80,0.3638076180494726,abs(value) >= 0.3,True
+(b),"mean Delta, pooled; cluster bootstrap 95 % [0.53, 0.877]",320,0.7074418275496157,interval excludes 0,True
+(c),"Wilcoxon p, product-lengthscale_r2d2 (raw 1.05e-07); Holm over 4 cells",80,2.090838640074858e-07,value < 0.05,True
+(c),"Wilcoxon p, additive-lengthscale_r2d2 (raw 4.78e-10); Holm over 4 cells",80,1.91243105915655e-09,value < 0.05,True
+(c),"Wilcoxon p, product-amplitude_r2d2 (raw 4.68e-08); Holm over 4 cells",80,1.4046924615147276e-07,value < 0.05,True
+(c),"Wilcoxon p, additive-amplitude_r2d2 (raw 1.48e-05); Holm over 4 cells",80,1.4840177226338512e-05,value < 0.05,True
+(d),median dS over units,80,0.003386302223146981,abs(value) >= 0.3,False
+(d),median dP over units,80,-0.10299753762548297,abs(value) >= 0.3,False

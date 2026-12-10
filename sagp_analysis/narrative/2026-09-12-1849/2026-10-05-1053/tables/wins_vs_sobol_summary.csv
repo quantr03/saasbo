@@ -1,0 +1,9 @@
+prior_family,cell,families,families_10_of_10,min_n_cell_better,families_p_gt_0_01
+HC,additive-amplitude,8,6,9,0
+HC,additive-lengthscale,8,6,9,1
+HC,product-amplitude,8,7,9,0
+HC,product-lengthscale,8,7,9,1
+R2D2,additive-amplitude_r2d2,8,5,7,1
+R2D2,additive-lengthscale_r2d2,8,3,7,1
+R2D2,product-amplitude_r2d2,8,5,8,2
+R2D2,product-lengthscale_r2d2,8,5,8,2
