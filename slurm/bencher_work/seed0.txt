@@ -3,9 +3,11 @@
 # been measured away from D = 100, so these runs are read after about 30 iterations (fit and
 # acquisition wall times, MaxRSS, GPU memory, the sampler's status rate) before seeds 1-4 are
 # submitted; they then continue by resume and are the study's seed-0 runs. Submit from
-# $WRKDIR/saasbo with TMPDIR unset, two tasks of six, on H200 only so the timings are comparable:
+# $WRKDIR/saasbo with TMPDIR unset, two tasks of six:
 #   bash slurm/submit_chain.sh slurm/bencher_packed.sbatch 1 \
-#       --export=ALL,WORK=slurm/bencher_work/seed0.txt,K=6 --array=0-1 --partition=gpu-h200-141g-short
+#       --export=ALL,WORK=slurm/bencher_work/seed0.txt,K=6 --array=0-1
+# The two tasks may land on different GPU types (H100, A100 or H200, whichever starts first), so a
+# wall time is read against the device in its run's manifest.
 #
 # Order: by cell (product/lengthscale, additive/lengthscale, product/amplitude,
 # additive/amplitude: fastest first at D = 100), then by task in increasing dimension. Task 0 holds

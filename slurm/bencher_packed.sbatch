@@ -1,14 +1,15 @@
 #!/bin/bash
 #SBATCH --job-name=bencher-packed
-#SBATCH --partition=gpu-h200-141g-short,gpu-h100-80g-short,gpu-h100-80g
+#SBATCH --partition=gpu-h100-80g-short,gpu-a100-80g,gpu-h200-141g-short,gpu-h100-80g
 #SBATCH --gpus=1
 # One task: the K runs are background processes of this batch script, not srun steps, so they all
 # share the task's one GPU and its cores (one core each; torch and XLA are pinned to one thread).
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
 # Memory is a projection, not a measurement: a run peaked at 12.3 GB at D = 100, and Lasso-DNA is
-# D = 180. The seed-0 pilot sets the real number.
-#SBATCH --mem=200G
+# D = 180, so six runs of mixed tasks project to about 90 GB. 120G is what fits one GPU's share of
+# an A100 node (515 GB over 4 GPUs); the seed-0 pilot sets the real number.
+#SBATCH --mem=120G
 # Node-local disk for the container's home and /tmp (the backends' downloads), as the earlier
 # bencher campaign requested.
 #SBATCH --tmp=10G
@@ -17,13 +18,16 @@
 #
 # K BO runs of the four cells on bencher tasks (mopta08, lasso-dna, rover), on one GPU at the same
 # time under NVIDIA MPS. This is slurm/r2d2_packed.sbatch with three differences: the default
-# account and the non-ELLIS GPU partitions; one bencher container per task, shared by its K runs
+# account and whichever of an H100, an A100 or an H200 Slurm can start first (Quan, 2026-12-15:
+# the H200 queue alone was a day and a half); one bencher container per task, shared by its K runs
 # (slurm/bencher_service.sh), started before the runs and stopped on every way out; and no
 # --objective-dir, since a bencher task is not a stored objective. What packing does to a run, and
 # why MPS, is documented in slurm/r2d2_packed.sbatch and not repeated here.
 #
 # WALL TIMES: a packed run's wall times are about 1.7x an unpacked run's (measured at D = 100) and
-# depend on what shares its GPU. Never compare them with unpacked runs' wall times.
+# depend on what shares its GPU and on the GPU type, which each run's manifest records. Compare
+# them within one GPU type and one K only, and never with unpacked runs' wall times. Regret-free
+# readouts (best_f, the relevance summaries) do not depend on the device.
 #
 # Input: WORK (required), a work list file with one run per line, "<cell> <task> <seed>", e.g.
 #   additive/amplitude lasso-dna 3
@@ -35,9 +39,9 @@
 #
 # Re-submitting the same array resumes every run in it (each from its own checkpoint; a run already
 # at T exits in seconds), so --time is a checkpoint interval, not a deadline. Chain it:
-#   pilot (seed 0, two tasks of six, H200 only):
+#   pilot (seed 0, two tasks of six):
 #     bash slurm/submit_chain.sh slurm/bencher_packed.sbatch 1 \
-#         --export=ALL,WORK=slurm/bencher_work/seed0.txt,K=6 --array=0-1 --partition=gpu-h200-141g-short
+#         --export=ALL,WORK=slurm/bencher_work/seed0.txt,K=6 --array=0-1
 #   bulk (seeds 1-4, eight tasks of six, as the pilot was packed):
 #     bash slurm/submit_chain.sh slurm/bencher_packed.sbatch 2 \
 #         --export=ALL,WORK=slurm/bencher_work/seeds1-4.txt,K=6 --array=0-7
