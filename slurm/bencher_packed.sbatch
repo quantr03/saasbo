@@ -9,6 +9,9 @@
 # Memory is a projection, not a measurement: a run peaked at 12.3 GB at D = 100, and Lasso-DNA is
 # D = 180. The seed-0 pilot sets the real number.
 #SBATCH --mem=200G
+# Node-local disk for the container's home and /tmp (the backends' downloads), as the earlier
+# bencher campaign requested.
+#SBATCH --tmp=10G
 #SBATCH --time=2-00:00:00
 #SBATCH --output=logs/%x_%A_%a.out
 #

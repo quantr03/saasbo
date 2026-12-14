@@ -6,32 +6,46 @@
 #   trap stop_bencher EXIT
 #   start_bencher mopta08 lasso-dna        # the tasks this job will evaluate
 #
-# The service is Papenmeier's gaunab/bencher image, converted once on a login node:
-#   apptainer build $WRKDIR/containers/bencher-843f9867.sif \
-#       docker://gaunab/bencher@sha256:843f9867895ecf3bb49607f3d5f789fe8bcb7103c51658c34c0c0791e5b2e085
+# The service is Papenmeier's gaunab/bencher image at a fixed digest, built once on a login node
+# from a three-line definition file whose %startscript runs the image's entrypoint:
+#   Bootstrap: docker
+#   From: gaunab/bencher@sha256:843f9867895ecf3bb49607f3d5f789fe8bcb7103c51658c34c0c0791e5b2e085
+#   %startscript
+#       exec python3.11 /entrypoint.py
 # It is a coordinator plus eight benchmark backends, each listening on a port of its own, and the
 # container shares the node's network, so every Slurm task takes its own block of nine ports. The
 # clients find the coordinator through BENCHER_SERVER_PORT, which start_bencher exports
 # (experiments/bencher.py reads it).
 #
-# Run from the repo root with the saasbo environment active: the service's logs go to
+# Run from the repo root with the saasbo environment active: the service's logs end up in
 # logs/bencher_<job id>/, and readiness is `python -m experiments.bencher`.
 #
-# RECONSTRUCTED: the launcher of the earlier bencher campaign was not kept, so the apptainer line
-# below is rebuilt from that campaign's logs and has not run yet. The smoke run on Triton settles
-# it (--home as the log directory, the private /tmp, and stopping by SIGTERM).
+# The apptainer calls are those of the launcher that ran the earlier bencher campaign on Triton
+# ($WRKDIR/jobs/hdbo-array.sbatch, August 2026): `instance start` with a node-local home, the ports
+# handed over as APPTAINERENV_ variables, XDG_RUNTIME_DIR unset, `instance stop` at the end. Two
+# things differ and have not run yet. The ports are chosen here instead of reserved with
+# `srun --resv-ports`, which would need the whole launcher re-executed inside one srun step; they
+# are taken from 20000-29999, outside the 12000-12999 Slurm hands out to such reservations. And the
+# container gets a /tmp of its own: the backends download their data into /tmp on first use, and
+# two containers on one node raced there in that campaign.
 
 BENCHER_SIF="${BENCHER_SIF:-${WRKDIR:-/scratch/work/$USER}/containers/bencher-843f9867.sif}"
 BENCHER_READY_S="${BENCHER_READY_S:-300}"   # per task, first-use downloads included
-BENCHER_PID=""
+BENCHER_INSTANCE=""
 BENCHER_TMP=""
+BENCHER_LOGDIR=""
 
 _bencher_port_in_use() {   # port -> 0 when something on this node listens on it
     (exec 3<> "/dev/tcp/127.0.0.1/$1") 2> /dev/null
 }
 
+_bencher_running() {
+    apptainer instance list "$BENCHER_INSTANCE" 2> /dev/null \
+        | awk -v name="$BENCHER_INSTANCE" 'NR > 1 && $1 == name { found = 1 } END { exit !found }'
+}
+
 start_bencher() {   # task...
-    local id=${SLURM_JOB_ID:-$$} base tries=0 i name task deadline free
+    local id=${SLURM_JOB_ID:-$$} base tries=0 i name var task deadline free
     local names=(SERVER LASSO NODEP MAXSAT EBO MUJOCO SVM IOH BO4MOB)
 
     if [ ! -f "$BENCHER_SIF" ]; then
@@ -39,9 +53,9 @@ start_bencher() {   # task...
         return 1
     fi
 
-    # Nine consecutive ports in 12000-12999. The block starts from the job id, so the tasks of one
-    # array, whose ids are consecutive, start on different blocks even when they start together.
-    base=$(( 12000 + 10 * (id % 100) ))
+    # Nine consecutive ports. The block starts from the job id, so the tasks of one array, whose
+    # ids are consecutive, start on different blocks even when they start together on one node.
+    base=$(( 20000 + 10 * (id % 1000) ))
     while :; do
         free=1
         for i in 0 1 2 3 4 5 6 7 8; do
@@ -49,22 +63,33 @@ start_bencher() {   # task...
         done
         [ "$free" = 1 ] && break
         tries=$(( tries + 1 ))
-        if (( tries >= 100 )); then
-            echo "no free block of nine ports in 12000-12999 on $(hostname)" >&2
+        if (( tries >= 1000 )); then
+            echo "no free block of nine ports in 20000-29999 on $(hostname)" >&2
             return 1
         fi
-        base=$(( 12000 + (base - 12000 + 10) % 1000 ))
+        base=$(( 20000 + (base - 20000 + 10) % 10000 ))
     done
-    for i in 0 1 2 3 4 5 6 7 8; do
-        export "BENCHER_${names[$i]}_PORT=$(( base + i ))"
+    export BENCHER_SERVER_PORT=$base          # for the clients, on the host
+    for i in 0 1 2 3 4 5 6 7 8; do            # for the services, inside the container
+        export "APPTAINERENV_BENCHER_${names[$i]}_PORT=$(( base + i ))"
     done
+    export APPTAINERENV_PYTHONUNBUFFERED=1
 
-    # A /tmp of its own: the backends download their data there on first use, and two containers
-    # on one node raced on the shared /tmp in the earlier campaign. The entrypoint writes one log
-    # pair per backend into $HOME, hence --home.
-    BENCHER_TMP="/tmp/bencher_$id"
-    local logdir="$PWD/logs/bencher_$id"
-    mkdir -p "$BENCHER_TMP" "$logdir"
+    # Apptainer's own cache and scratch go to the work directory, not the 10 GB home. A usable
+    # XDG_RUNTIME_DIR makes rootless Apptainer ask for cgroup management, which a batch job, having
+    # no user D-Bus session, cannot give it.
+    export APPTAINER_CACHEDIR="${APPTAINER_CACHEDIR:-${WRKDIR:-/scratch/work/$USER}/.cache/apptainer}"
+    export APPTAINER_TMPDIR="${APPTAINER_TMPDIR:-${WRKDIR:-/scratch/work/$USER}/.tmp/apptainer}"
+    mkdir -p "$APPTAINER_CACHEDIR" "$APPTAINER_TMPDIR"
+    unset XDG_RUNTIME_DIR APPTAINERENV_XDG_RUNTIME_DIR
+
+    # Node-local home and /tmp for the container: the entrypoint writes one log pair per backend
+    # into its home (copied to logs/ by stop_bencher), and the backends' downloads go to its /tmp.
+    mkdir -p "/tmp/$USER"
+    BENCHER_TMP=$(mktemp -d "/tmp/$USER/bencher_${id}.XXXXXX")
+    mkdir -p "$BENCHER_TMP/home" "$BENCHER_TMP/tmp"
+    BENCHER_LOGDIR="$PWD/logs/bencher_$id"
+    mkdir -p "$BENCHER_LOGDIR"
     {
         echo "node=$(hostname)"
         echo "job_id=$id"
@@ -72,29 +97,27 @@ start_bencher() {   # task...
         echo "array_task_id=${SLURM_ARRAY_TASK_ID:-}"
         echo "image=$BENCHER_SIF"
         echo "tasks=$*"
-        for name in "${names[@]}"; do
-            local var="BENCHER_${name}_PORT"
-            echo "port_$name=${!var}"
+        for i in 0 1 2 3 4 5 6 7 8; do
+            echo "port_${names[$i]}=$(( base + i ))"
         done
-    } > "$logdir/startup.txt"
+    } > "$BENCHER_LOGDIR/startup.txt"
 
-    # setsid: a process group of its own, so that stop_bencher can signal the whole container.
-    setsid apptainer run --home "$logdir" --bind "$BENCHER_TMP:/tmp" "$BENCHER_SIF" \
-        > "$logdir/container.out" 2> "$logdir/container.err" &
-    BENCHER_PID=$!
-    echo "bencher container pid $BENCHER_PID on $(hostname), ports $base-$(( base + 8 )), image $BENCHER_SIF, logs $logdir"
+    apptainer instance start --bind "$BENCHER_TMP/tmp:/tmp" --home "$BENCHER_TMP/home" \
+        "$BENCHER_SIF" "bencher_$id"
+    BENCHER_INSTANCE="bencher_$id"
+    echo "bencher instance $BENCHER_INSTANCE on $(hostname), ports $base-$(( base + 8 )), image $BENCHER_SIF, logs $BENCHER_LOGDIR"
 
     # One task after the other, before any run starts: the probe's first call is also what makes a
     # backend download its data, and K runs starting together would otherwise race on it.
     for task in "$@"; do
         deadline=$(( SECONDS + BENCHER_READY_S ))
         until python -m experiments.bencher --task "$task"; do
-            if ! kill -0 "$BENCHER_PID" 2> /dev/null; then
-                echo "the bencher container exited during start-up; see $logdir" >&2
+            if ! _bencher_running; then
+                echo "the bencher instance exited during start-up; see $BENCHER_LOGDIR" >&2
                 return 1
             fi
             if (( SECONDS >= deadline )); then
-                echo "bencher task $task did not answer within $BENCHER_READY_S s; see $logdir" >&2
+                echo "bencher task $task did not answer within $BENCHER_READY_S s; see $BENCHER_LOGDIR" >&2
                 return 1
             fi
             sleep 5
@@ -103,18 +126,15 @@ start_bencher() {   # task...
 }
 
 stop_bencher() {
-    if [ -n "$BENCHER_PID" ]; then
-        # SIGTERM once a second, not once: a stop that follows the start at once can arrive
-        # before setsid has made the process group, and that signal reaches nothing.
-        for _ in 1 2 3 4 5 6 7 8 9 10; do
-            kill -TERM -- "-$BENCHER_PID" 2> /dev/null || true
-            kill -0 "$BENCHER_PID" 2> /dev/null || break
-            sleep 1
-        done
-        kill -KILL -- "-$BENCHER_PID" 2> /dev/null || true
-        BENCHER_PID=""
+    if [ -n "$BENCHER_INSTANCE" ]; then
+        apptainer instance stop --timeout 15 "$BENCHER_INSTANCE" > /dev/null 2>&1 \
+            || echo "failed to stop the apptainer instance $BENCHER_INSTANCE" >&2
+        BENCHER_INSTANCE=""
     fi
     if [ -n "$BENCHER_TMP" ]; then
+        find "$BENCHER_TMP/home" -maxdepth 1 -type f \
+            \( -name '*_bencher.out' -o -name '*_bencher.err' \) \
+            -exec cp -p -- {} "$BENCHER_LOGDIR/" \; 2> /dev/null || true
         rm -rf "$BENCHER_TMP"
         BENCHER_TMP=""
     fi

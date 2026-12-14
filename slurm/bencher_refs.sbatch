@@ -2,10 +2,12 @@
 #SBATCH --job-name=bencher-refs
 #SBATCH --array=0-29
 #SBATCH --ntasks=1
-# Two cores and 16G are a guess for one run plus the container's nine services; the smoke run
-# (below) reads the real MaxRSS and elapsed time, and these two lines are then set from it.
-#SBATCH --cpus-per-task=2
+# Four cores, 16G and 10G of node-local disk are what the earlier bencher campaign gave one run
+# plus the container's nine services; the time is a guess. The smoke run (below) reads the real
+# MaxRSS and elapsed time.
+#SBATCH --cpus-per-task=4
 #SBATCH --mem=16G
+#SBATCH --tmp=10G
 #SBATCH --time=4:00:00
 #SBATCH --output=logs/%x_%A_%a.out
 #
