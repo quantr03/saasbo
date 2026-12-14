@@ -17,7 +17,8 @@
 # clients find the coordinator through BENCHER_SERVER_PORT, which start_bencher exports
 # (experiments/bencher.py reads it).
 #
-# Run from the repo root with the saasbo environment active: the service's logs end up in
+# Run from the repo root with the saasbo environment active and requirements-bencher.txt installed
+# in it (slurm/setup_triton.sh does not install it): the service's logs end up in
 # logs/bencher_<job id>/, and readiness is `python -m experiments.bencher`.
 #
 # The apptainer calls are those of the launcher that ran the earlier bencher campaign on Triton
@@ -45,11 +46,16 @@ _bencher_running() {
 }
 
 start_bencher() {   # task...
-    local id=${SLURM_JOB_ID:-$$} base tries=0 i name var task deadline free
+    local id=${SLURM_JOB_ID:-$$} base tries=0 i task deadline free rc
     local names=(SERVER LASSO NODEP MAXSAT EBO MUJOCO SVM IOH BO4MOB)
 
     if [ ! -f "$BENCHER_SIF" ]; then
         echo "no bencher image at $BENCHER_SIF (set BENCHER_SIF, or build it: see slurm/bencher_service.sh)" >&2
+        return 1
+    fi
+    # Without the client every probe below would fail the same way until the deadline.
+    if ! python -c 'import bencherscaffold.client'; then
+        echo "the bencher client is not installed: pip install -r requirements-bencher.txt" >&2
         return 1
     fi
 
@@ -108,10 +114,17 @@ start_bencher() {   # task...
     echo "bencher instance $BENCHER_INSTANCE on $(hostname), ports $base-$(( base + 8 )), image $BENCHER_SIF, logs $BENCHER_LOGDIR"
 
     # One task after the other, before any run starts: the probe's first call is also what makes a
-    # backend download its data, and K runs starting together would otherwise race on it.
+    # backend download its data, and K runs starting together would otherwise race on it. Under
+    # `timeout`, because the client sets no deadline on a call: a backend that accepts the request
+    # and never answers would otherwise hold the job until its time limit.
     for task in "$@"; do
         deadline=$(( SECONDS + BENCHER_READY_S ))
-        until python -m experiments.bencher --task "$task"; do
+        until timeout "$BENCHER_READY_S" python -m experiments.bencher --task "$task"; do
+            rc=$?
+            if (( rc == 2 )); then   # argparse: not a task experiments/bencher.py knows
+                echo "'$task' is not a bencher task of this study" >&2
+                return 1
+            fi
             if ! _bencher_running; then
                 echo "the bencher instance exited during start-up; see $BENCHER_LOGDIR" >&2
                 return 1
@@ -135,7 +148,7 @@ stop_bencher() {
         find "$BENCHER_TMP/home" -maxdepth 1 -type f \
             \( -name '*_bencher.out' -o -name '*_bencher.err' \) \
             -exec cp -p -- {} "$BENCHER_LOGDIR/" \; 2> /dev/null || true
-        rm -rf "$BENCHER_TMP"
+        rm -rf "$BENCHER_TMP" || echo "could not remove $BENCHER_TMP" >&2
         BENCHER_TMP=""
     fi
 }

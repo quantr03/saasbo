@@ -38,9 +38,9 @@
 #   pilot (seed 0, two tasks of six, H200 only):
 #     bash slurm/submit_chain.sh slurm/bencher_packed.sbatch 1 \
 #         --export=ALL,WORK=slurm/bencher_work/seed0.txt,K=6 --array=0-1 --partition=gpu-h200-141g-short
-#   bulk (seeds 1-4):
+#   bulk (seeds 1-4, eight tasks of six, as the pilot was packed):
 #     bash slurm/submit_chain.sh slurm/bencher_packed.sbatch 2 \
-#         --export=ALL,WORK=slurm/bencher_work/seeds1-4.txt --array=0-5
+#         --export=ALL,WORK=slurm/bencher_work/seeds1-4.txt,K=6 --array=0-7
 # A run must appear once in all the work lists live at a time: two processes on one run directory
 # corrupt it. Submit from the repo root with TMPDIR unset, or use slurm/submit_chain.sh.
 set -eo pipefail
@@ -117,6 +117,7 @@ stop_mps() {
     rm -rf "$CUDA_MPS_PIPE_DIRECTORY"
 }
 cleanup() {
+    trap '' TERM INT   # a second signal must not cut the cleanup short
     stop_bencher
     stop_mps
 }

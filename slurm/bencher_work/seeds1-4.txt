@@ -1,14 +1,17 @@
-# Bencher tasks, seeds 1-4, for slurm/bencher_packed.sbatch at K = 8 per task: 4 half-Cauchy cells
-# x 3 tasks x 4 seeds = 48 runs, six array tasks. Seed 0 is slurm/bencher_work/seed0.txt (the
-# pilot); submit this list only after the pilot's cost projection is written down. From
-# $WRKDIR/saasbo with TMPDIR unset:
+# Bencher tasks, seeds 1-4, for slurm/bencher_packed.sbatch: 4 half-Cauchy cells x 3 tasks x
+# 4 seeds = 48 runs. Seed 0 is slurm/bencher_work/seed0.txt (the pilot); submit this list only
+# after the pilot's cost projection is written down. From $WRKDIR/saasbo with TMPDIR unset:
 #   bash slurm/submit_chain.sh slurm/bencher_packed.sbatch 2 \
-#       --export=ALL,WORK=slurm/bencher_work/seeds1-4.txt --array=0-5
-# with --mem, --partition and the chain length set from the pilot.
+#       --export=ALL,WORK=slurm/bencher_work/seeds1-4.txt,K=6 --array=0-7
+# with --mem, --partition and the chain length set from the pilot. K = 6, as the pilot was packed,
+# so that wall times of all five seeds are read at the same number of runs per GPU.
 #
 # Order: by cell (product/lengthscale, additive/lengthscale, product/amplitude,
-# additive/amplitude), then by task (rover, mopta08, lasso-dna), then by seed, as the R2-D2 work
-# lists are ordered: a task whose runs are one cell keeps its GPU used until they end together.
+# additive/amplitude), then by task (rover, mopta08, lasso-dna), then by seed. A cell is 12 runs,
+# so at K = 6 every array task holds one cell: tasks 0, 2, 4, 6 its four rover and first two
+# mopta08 runs, tasks 1, 3, 5, 7 its last two mopta08 and four lasso-dna runs. Runs of one array
+# task still differ in dimension and need not end together. At K = 8 (--array=0-5) tasks 1 and 4
+# would each hold two cells.
 product/lengthscale rover 1
 product/lengthscale rover 2
 product/lengthscale rover 3

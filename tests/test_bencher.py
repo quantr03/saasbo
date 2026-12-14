@@ -60,9 +60,11 @@ class Counter:
 
     def __init__(self) -> None:
         self.calls = 0
+        self.sent: list[np.ndarray] = []
 
     def __call__(self, task: str, row: np.ndarray) -> float:
         self.calls += 1
+        self.sent.append(np.array(row, dtype=float))
         return float(self.calls)
 
 
@@ -115,6 +117,15 @@ def test_observe_is_the_value_itself_even_on_a_stochastic_service():
     assert y.shape == (1,) and y[0] == f
     assert rng.bit_generator.state == before  # no noise is drawn for a real task
     assert service.calls == 1
+
+
+def test_a_non_finite_service_value_raises_and_is_not_remembered():
+    answers = iter([math.nan, 2.0])
+    objective = BencherObjective("toy", seed=0, evaluate=lambda task, row: next(answers))
+    x = np.full(_D, 0.5)
+    with pytest.raises(ValueError, match="toy"):
+        objective(x)
+    assert float(objective(x)) == -2.0  # asked again, since the NaN was never the point's value
 
 
 def test_points_are_clipped_into_the_cube_before_they_are_sent():
@@ -171,8 +182,15 @@ def test_the_probe_evaluates_the_midpoint_twice_past_the_cache(monkeypatch, caps
     monkeypatch.setattr(bencher, "_connect", lambda: service)
     assert bencher.main(["--task", "toy"]) == 0
     assert service.calls == 2  # a cached second call would say nothing about determinism
+    assert all(np.array_equal(row, np.full(_D, 0.5)) for row in service.sent)
     out = capsys.readouterr().out
     assert "task=toy" in out and "D=5" in out and "equal=False" in out
+
+
+def test_the_probe_fails_on_a_non_finite_value(monkeypatch):
+    # The launcher's readiness loop reads this exit code: a service that answers with NaN is not ready.
+    monkeypatch.setattr(bencher, "_connect", lambda: lambda task, row: math.inf)
+    assert bencher.main(["--task", "toy"]) == 1
 
 
 # --- through the loop ---
@@ -260,3 +278,25 @@ def test_main_runs_a_task_at_the_tasks_own_dimension(tmp_path, monkeypatch):
     manifest = json.loads((out / "toy" / "sobol" / "seed00" / "manifest.json").read_text())
     assert manifest["D"] == _D and manifest["objective"]["D"] == _D  # not --D's default of 100
     assert len(service.sent) == 8
+
+
+# --- the work lists ---
+
+
+def test_the_work_lists_are_the_design_once(repo_root):
+    """`slurm/bencher_work/*.txt` together: four cells x three tasks x seeds 0-4, each run once.
+
+    Two processes on one run directory corrupt it, and a mistyped cell or task costs a GPU task its
+    start-up, so the lists are checked here rather than on the cluster.
+    """
+    runs = []
+    for path in sorted((repo_root / "slurm" / "bencher_work").glob("*.txt")):
+        for line in path.read_text().splitlines():
+            line = line.split("#")[0].strip()
+            if line:
+                cell, task, seed = line.split()
+                runs.append((cell, task, int(seed)))
+    cells = ["additive/amplitude", "additive/lengthscale", "product/amplitude", "product/lengthscale"]
+    design = {(c, t, s) for c in cells for t in ("mopta08", "lasso-dna", "rover") for s in range(5)}
+    assert len(runs) == len(set(runs)) == 60
+    assert set(runs) == design

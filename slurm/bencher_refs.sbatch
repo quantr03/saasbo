@@ -42,9 +42,16 @@ source slurm/bencher_service.sh
 # The run is a background process that the script waits on, so that the SIGTERM Slurm sends at the
 # time limit reaches the traps (bash does not run a trap while a foreground command is running).
 pid=""
-trap stop_bencher EXIT
-trap '[ -n "$pid" ] && kill "$pid" 2> /dev/null; exit 143' TERM
-trap '[ -n "$pid" ] && kill "$pid" 2> /dev/null; exit 130' INT
+cleanup() {
+    trap '' TERM INT   # a second signal must not cut the cleanup short
+    stop_bencher
+}
+stop_run() {   # the run may already be gone; that is not an error
+    if [ -n "$pid" ]; then kill "$pid" 2> /dev/null || true; fi
+}
+trap cleanup EXIT
+trap 'stop_run; exit 143' TERM
+trap 'stop_run; exit 130' INT
 
 start_bencher "${TASKS[$f]}"
 python -m experiments.run_bo --family "${TASKS[$f]}" --seed "$seed" --cell "${REFS[$r]}" \

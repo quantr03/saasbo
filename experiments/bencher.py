@@ -110,7 +110,12 @@ class BencherObjective:
         if key not in self._values:
             if self._evaluate is None:
                 self._evaluate = _connect()
-            self._values[key] = -float(self._evaluate(self.task, row))
+            value = float(self._evaluate(self.task, row))
+            # Not remembered and not returned: one NaN in `y` would make every later standardized
+            # target NaN, in this run and in every resume of it.
+            if not math.isfinite(value):
+                raise ValueError(f"the bencher task {self.task!r} returned {value!r}")
+            self._values[key] = -value
         return self._values[key]
 
 
