@@ -1,0 +1,59 @@
+# Bencher tasks, seeds 1-4, for slurm/bencher_packed.sbatch at K = 8 per task: 4 half-Cauchy cells
+# x 3 tasks x 4 seeds = 48 runs, six array tasks. Seed 0 is slurm/bencher_work/seed0.txt (the
+# pilot); submit this list only after the pilot's cost projection is written down. From
+# $WRKDIR/saasbo with TMPDIR unset:
+#   bash slurm/submit_chain.sh slurm/bencher_packed.sbatch 2 \
+#       --export=ALL,WORK=slurm/bencher_work/seeds1-4.txt --array=0-5
+# with --mem, --partition and the chain length set from the pilot.
+#
+# Order: by cell (product/lengthscale, additive/lengthscale, product/amplitude,
+# additive/amplitude), then by task (rover, mopta08, lasso-dna), then by seed, as the R2-D2 work
+# lists are ordered: a task whose runs are one cell keeps its GPU used until they end together.
+product/lengthscale rover 1
+product/lengthscale rover 2
+product/lengthscale rover 3
+product/lengthscale rover 4
+product/lengthscale mopta08 1
+product/lengthscale mopta08 2
+product/lengthscale mopta08 3
+product/lengthscale mopta08 4
+product/lengthscale lasso-dna 1
+product/lengthscale lasso-dna 2
+product/lengthscale lasso-dna 3
+product/lengthscale lasso-dna 4
+additive/lengthscale rover 1
+additive/lengthscale rover 2
+additive/lengthscale rover 3
+additive/lengthscale rover 4
+additive/lengthscale mopta08 1
+additive/lengthscale mopta08 2
+additive/lengthscale mopta08 3
+additive/lengthscale mopta08 4
+additive/lengthscale lasso-dna 1
+additive/lengthscale lasso-dna 2
+additive/lengthscale lasso-dna 3
+additive/lengthscale lasso-dna 4
+product/amplitude rover 1
+product/amplitude rover 2
+product/amplitude rover 3
+product/amplitude rover 4
+product/amplitude mopta08 1
+product/amplitude mopta08 2
+product/amplitude mopta08 3
+product/amplitude mopta08 4
+product/amplitude lasso-dna 1
+product/amplitude lasso-dna 2
+product/amplitude lasso-dna 3
+product/amplitude lasso-dna 4
+additive/amplitude rover 1
+additive/amplitude rover 2
+additive/amplitude rover 3
+additive/amplitude rover 4
+additive/amplitude mopta08 1
+additive/amplitude mopta08 2
+additive/amplitude mopta08 3
+additive/amplitude mopta08 4
+additive/amplitude lasso-dna 1
+additive/amplitude lasso-dna 2
+additive/amplitude lasso-dna 3
+additive/amplitude lasso-dna 4

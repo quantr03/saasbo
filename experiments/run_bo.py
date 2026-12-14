@@ -22,6 +22,7 @@ from pathlib import Path
 import numpy as np
 
 import sagp.bo
+from experiments.bencher import BENCHER_TASKS, BencherObjective
 from experiments.runlog import RunConfig, RunLogger, config_hash, run_dir_for
 from sagp.bo import BOState, initial_design, propose_ei
 from sagp.gp import ALPHA_AMPLITUDE, ALPHA_LENGTHSCALE, CELLS, R2D2_K, NUTSConfig, fit
@@ -224,7 +225,10 @@ def _build_parser() -> argparse.ArgumentParser:
             "<out>/<family>/<cell with '/' as '-'>/seed{seed:02d}/, resuming it if it exists."
         ),
     )
-    parser.add_argument("--family", required=True, help="synthobj family, e.g. aligned10")
+    parser.add_argument(
+        "--family", required=True,
+        help="synthobj family, e.g. aligned10, or a bencher task: " + ", ".join(BENCHER_TASKS),
+    )
     parser.add_argument(
         "--seed", required=True, type=int,
         help="run seed: fixes the initial design, the observation noise and every later draw",
@@ -334,15 +338,17 @@ def _objective_stem(args: argparse.Namespace) -> Path:
     return args.objective_dir / args.family / f"seed{args.seed:02d}_D{args.D}"
 
 
-def _load_objective(args: argparse.Namespace) -> SyntheticObjective:
+def _load_objective(args: argparse.Namespace) -> SyntheticObjective | BencherObjective:
     """The problem to run: the study grid's stored objective, or one rebuilt from its family.
 
     `--objective-dir` points at what `python -m synthobj.generate` wrote, whose stems are
     `<dir>/<family>/seed{seed:02d}_D{D}`. Loading rather than rebuilding is what lets a cluster
     array of 160 tasks share one objective per (family, seed) -- `f_star` included, which is
     searched for rather than derived and is the constant every regret in the study is taken
-    against.
+    against. A bencher task is neither: it is the service's, and `experiments.bencher` adapts it.
     """
+    if args.family in BENCHER_TASKS:
+        return BencherObjective(args.family, args.seed)
     if args.objective_dir is None:
         return make_family(args.family, args.seed, args.D)
     return SyntheticObjective.load(_objective_stem(args))
@@ -366,6 +372,18 @@ def main(argv: list[str] | None = None) -> int:
         args = parser.parse_args(argv)
     except SystemExit as exc:
         return 0 if exc.code is None else int(exc.code)
+
+    if args.family in BENCHER_TASKS:
+        # A real task has no true active set for the oracle to be told, and its dimension is the
+        # task's own: `run` takes D from the objective, so this only keeps `--dry-run` honest.
+        if args.cell == "oracle_S":
+            print(
+                f"error: --cell oracle_S needs a true active set, and the bencher task "
+                f"{args.family!r} has none",
+                file=sys.stderr,
+            )
+            return 2
+        args.D = BENCHER_TASKS[args.family]
 
     cfg = resolve_config(args)
     try:
