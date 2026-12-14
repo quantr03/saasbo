@@ -46,7 +46,12 @@
 #     bash slurm/submit_chain.sh slurm/bencher_packed.sbatch 2 \
 #         --export=ALL,WORK=slurm/bencher_work/seeds1-4.txt,K=6 --array=0-7
 # A run must appear once in all the work lists live at a time: two processes on one run directory
-# corrupt it. Submit from the repo root with TMPDIR unset, or use slurm/submit_chain.sh.
+# corrupt it. Submit from the repo root with TMPDIR unset, or use slurm/submit_chain.sh. While this
+# branch lives in a checkout of its own, add REPO=<that checkout> to --export: the default,
+# $WRKDIR/saasbo, is the shared checkout, which does not have these files.
+# As run on 2026-12-15 from $WRKDIR/saasbo-bencher: the pilot with REPO=$WRKDIR/saasbo-bencher, and
+# seeds 1-4 with that and --mem=160G (six runs of one cell peak together; the pilot's early memory
+# growth projected them to 87-123 GB).
 set -eo pipefail
 
 REPO="${REPO:-$WRKDIR/saasbo}"

@@ -59,8 +59,10 @@ start_bencher() {   # task...
         return 1
     fi
 
-    # Nine consecutive ports. The block starts from the job id, so the tasks of one array, whose
-    # ids are consecutive, start on different blocks even when they start together on one node.
+    # Nine consecutive ports. The block starts from the job id, so two tasks that start together
+    # on one node begin on different blocks unless their ids agree modulo 1000 (the ids of one
+    # array's tasks are distinct but not consecutive); the search below then moves past any block
+    # that is already listening.
     base=$(( 20000 + 10 * (id % 1000) ))
     while :; do
         free=1

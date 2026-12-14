@@ -16,6 +16,8 @@
 # own (slurm/bencher_service.sh). No oracle_S: a real task has no true active set.
 # Re-submitting the same array resumes every run in it: --time is a checkpoint interval, not a
 # deadline. Submit from the repo root so logs/ resolves, or use slurm/submit_chain.sh.
+# While this branch lives in a checkout of its own, add REPO=<that checkout> to --export (the
+# default, $WRKDIR/saasbo, is the shared checkout, which does not have these files).
 # Smoke run, one dsp_map run per task (array task = 10 * task + 5 * reference + seed):
 #   sbatch --export=ALL,OUT=runs_smoke/,T=22 --array=5,15,25 slurm/bencher_refs.sbatch
 set -eo pipefail
