@@ -156,6 +156,10 @@ def test_labels_say_unknown_and_building_connects_to_nothing():
     labels = objective.labels
     assert (labels.family, labels.seed, tuple(labels.S), labels.noise_sd) == ("toy", 3, (), 0.0)
     assert math.isnan(labels.gamma)
+    # Zero only where the task was measured to repeat exactly; rover does not.
+    assert BencherObjective("mopta08", seed=0).labels.noise_sd == 0.0
+    assert BencherObjective("lasso-dna", seed=0).labels.noise_sd == 0.0
+    assert math.isnan(BencherObjective("rover", seed=0).labels.noise_sd)
 
 
 def test_the_first_evaluation_connects_once(monkeypatch):

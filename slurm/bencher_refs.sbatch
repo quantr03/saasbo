@@ -2,12 +2,12 @@
 #SBATCH --job-name=bencher-refs
 #SBATCH --array=0-29
 #SBATCH --ntasks=1
-# Four cores, 16G and 10G of node-local disk are what the earlier bencher campaign gave one run
-# plus the container's nine services; the time is a guess. The smoke run (below) reads the real
-# MaxRSS and elapsed time.
+# Four cores and 16G are what the earlier bencher campaign gave one run plus the container's nine
+# services; the time is a guess. The smoke run (below) reads the real MaxRSS and elapsed time.
+# No --tmp: the CPU partitions advertise 10 MB of node-local disk, so any request for it leaves the
+# job pending with BadConstraints, although /tmp itself is there.
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=16G
-#SBATCH --tmp=10G
 #SBATCH --time=4:00:00
 #SBATCH --output=logs/%x_%A_%a.out
 #

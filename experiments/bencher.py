@@ -12,7 +12,8 @@ maximises, so the value is negated. Nothing is known about the task: `f_star` an
 and `S` is empty, which makes a run's `regret` column NaN and leaves `best_f` (minus the best raw
 value) as the quantity to read. And an evaluation is a network call, so a point is sent once and
 remembered: the loop asks for every point twice, once as `f` and once as `y`, and on a real task
-the two are the same number.
+the two are the same number -- also on rover, the one task here whose service is not deterministic,
+where that number is one noisy evaluation.
 
 `python -m experiments.bencher --task <name>` evaluates a task's midpoint twice and prints both
 values: whether the service answers, whether the task is deterministic, and what a call costs.
@@ -32,6 +33,11 @@ from synthobj.objective import BOX_TOL
 
 # The tasks the study runs, and their dimensions (the service does not report them).
 BENCHER_TASKS: dict[str, int] = {"mopta08": 124, "lasso-dna": 180, "rover": 60}
+# The tasks that do not return the same value twice. Measured with this module's probe on Triton
+# (2026-12-15): mopta08 and lasso-dna repeat exactly; rover's two values at the midpoint, near 18,
+# differ by about 2e-3. Its noise level is not known, so its label is NaN and not 0, and its
+# `best_f` is the best of noisy observations.
+_STOCHASTIC: frozenset[str] = frozenset({"rover"})
 
 
 def _connect() -> Callable[[str, np.ndarray], float]:
@@ -75,7 +81,8 @@ class BencherObjective:
         self.D = BENCHER_TASKS[task]
         self.f_star = math.nan
         self.labels = SimpleNamespace(
-            family=task, seed=int(seed), S=(), gamma=math.nan, noise_sd=0.0
+            family=task, seed=int(seed), S=(), gamma=math.nan,
+            noise_sd=math.nan if task in _STOCHASTIC else 0.0,
         )
         self._evaluate = evaluate
         self._values: dict[bytes, float] = {}

@@ -90,7 +90,10 @@ start_bencher() {   # task...
     unset XDG_RUNTIME_DIR APPTAINERENV_XDG_RUNTIME_DIR
 
     # Node-local home and /tmp for the container: the entrypoint writes one log pair per backend
-    # into its home (copied to logs/ by stop_bencher), and the backends' downloads go to its /tmp.
+    # into its home, and the backends' downloads go to its /tmp. The home is itself a path under
+    # /tmp, which the container sees through the private /tmp, so its files land under
+    # $BENCHER_TMP/tmp on the node; stop_bencher therefore collects the logs from all of
+    # $BENCHER_TMP.
     mkdir -p "/tmp/$USER"
     BENCHER_TMP=$(mktemp -d "/tmp/$USER/bencher_${id}.XXXXXX")
     mkdir -p "$BENCHER_TMP/home" "$BENCHER_TMP/tmp"
@@ -139,14 +142,20 @@ start_bencher() {   # task...
 }
 
 stop_bencher() {
+    local log
     if [ -n "$BENCHER_INSTANCE" ]; then
+        # The instance's own stdout and stderr (the entrypoint's), which apptainer keeps under the
+        # home directory: the only trace of a container that failed before its backends logged.
+        for log in $(apptainer instance list --logs "$BENCHER_INSTANCE" 2> /dev/null \
+                | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /\.(out|err)$/) print $i }'); do
+            cp -p -- "$log" "$BENCHER_LOGDIR/" 2> /dev/null || true
+        done
         apptainer instance stop --timeout 15 "$BENCHER_INSTANCE" > /dev/null 2>&1 \
             || echo "failed to stop the apptainer instance $BENCHER_INSTANCE" >&2
         BENCHER_INSTANCE=""
     fi
     if [ -n "$BENCHER_TMP" ]; then
-        find "$BENCHER_TMP/home" -maxdepth 1 -type f \
-            \( -name '*_bencher.out' -o -name '*_bencher.err' \) \
+        find "$BENCHER_TMP" -type f \( -name '*_bencher.out' -o -name '*_bencher.err' \) \
             -exec cp -p -- {} "$BENCHER_LOGDIR/" \; 2> /dev/null || true
         rm -rf "$BENCHER_TMP" || echo "could not remove $BENCHER_TMP" >&2
         BENCHER_TMP=""
