@@ -531,12 +531,12 @@ def kernel_dim_heatmap(tables: Path, out: Path) -> None:
     grids = {}
     for method in common.CELL_DIRS:
         site = "kernel_ell" if method in AMPLITUDE else "_kernel_inv_length_sq"
-        rows = table[(table.cell == method) & (table.quantity == f"grad_abs_mean__{site}")]
+        rows = table[(table.cell == method) & (table.quantity == f"grad_lik_abs_mean__{site}")]
         if not rows.empty:
             sizes = rows.pivot(index="ell0", columns="D", values="median")
             grids[method] = np.log10(sizes.where(sizes > 0))
     if not grids:
-        raise Skip("kernel_dim_by_D.csv has no gradient of a lengthscale")
+        raise Skip("kernel_dim_by_D.csv has no likelihood gradient of a lengthscale")
     floor = -12.0  # below it the tables count a component as 0
     low = max(floor, min(np.nanmin(grid) for grid in grids.values()))
     high = max(np.nanmax(grid) for grid in grids.values())
@@ -554,12 +554,12 @@ def kernel_dim_heatmap(tables: Path, out: Path) -> None:
     fig.colorbar(image, ax=axes[0].tolist(), extend="min" if low == floor else "neither",
                  label="log10 of the mean |gradient|")
     finish(fig, axes, out, "kernel_dim_heatmap",
-           "Gradient of the potential in the log lengthscales, all D coordinates equally relevant, n = 100\n"
-           "hyperparameters set, not fitted; median over ten objectives; the lengthscale cells' gradient is in "
-           "the log local scale\n"
-           "The amplitude cells' includes the lengthscale prior's part, |log ell0| / 2.25 at any D: where only "
-           "that is left, the data say nothing",
-           [Patch(color="#b0aea6", label="0 after rounding")], xlabel="dimension D")
+           "Gradient of the log marginal likelihood in the log lengthscales, all D coordinates equally "
+           "relevant, n = 100\n"
+           "likelihood only; the prior's gradient is not included\n"
+           "hyperparameters set, not fitted; median over the objectives; the lengthscale cells' gradient is in "
+           "the log local scale",
+           [Patch(color="#b0aea6", label="computed as 0: below about 1e-30")], xlabel="dimension D")
 
 
 def offdiag_vs_D(tables: Path, out: Path) -> None:
@@ -594,7 +594,7 @@ def offdiag_vs_D(tables: Path, out: Path) -> None:
            "and 1 in the lower\n"
            "PA's small sd does not mean a diagonal matrix where the hyperparameters are set: its entries lie "
            "around a constant above 0\n"
-           "lines: median over ten objectives; bands: 95 % bootstrap interval over them",
+           "lines: median over the objectives; bands: 95 % bootstrap interval over them",
            method_keys(table, CELLS), xlabel="dimension D")
 
 

@@ -1,5 +1,6 @@
 # Outputs of the mechanism analyses, one directory per stamp. The parts and logs stay on Triton, and a
 # smoke run is never committed.
 parts/
+parts_kernel_dim/
 logs/
 smoke-*/

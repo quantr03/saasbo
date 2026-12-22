@@ -3,7 +3,8 @@
     python kernel_dim.py rows  --out O --cell C [--smoke]
     python kernel_dim.py merge --out O
 
-`rows` computes one cell, a directory name of `common.CELL_DIRS`, and writes `O/parts/kernel_dim__<C>.csv`.
+`rows` computes one cell, a directory name of `common.CELL_DIRS`, and writes
+`O/parts_kernel_dim/kernel_dim__<C>.csv`, apart from the parts of `tier_a.py`, which reads all of `O/parts/`.
 `merge` writes `O/tables/kernel_dim`, `kernel_dim_by_D`, `crosschecks_kernel_dim` and `notes_kernel_dim`
 from the parts that exist. No stored run is read: the designs and objectives are built here. The analysis is
 exploratory, outside the preregistered SQ1 to SQ3.
@@ -34,13 +35,13 @@ it takes the amplitudes of additive-amplitude, which gives a mean between 2.48 a
 settings its constant term also keeps its off-diagonal entries away from 0. In a prior draw at large D the
 product over the diagonal can be so large that the constant no longer counts.
 
-The gradient is that of the potential, the negative log joint density that NUTS uses, in the unconstrained
-coordinates: the logarithm of every site but `mean`. It includes the prior. The local scales are 1 on the
-relevant coordinates because there the half-Cauchy's part of it is 0; on the other coordinates of `sparse`
-it is -1. The part of the prior of `kernel_ell` is log(ell0) / 1.5^2 at any D, so the gradient of an
-amplitude cell's lengthscale does not vanish at ell0 other than 1 even where the data say nothing about it.
-`noise` is the site's value; BoTorch adds 1e-4 to it in the density, and the information gain takes it as
-`infogain.py` does.
+Two gradients are taken in the unconstrained coordinates, the logarithm of every site but `mean`.
+`grad_lik_*` is that of the likelihood's part of the potential alone, the negative log marginal likelihood:
+whether it vanishes as D grows is the question of Papenmeier et al. (2025), Figure 1. `grad_*` is that of the
+whole potential, the negative log joint density that NUTS uses, and so includes the prior, which does not
+vanish: its part is log(ell0) / 1.5^2 for `kernel_ell` at any D, and for a local scale 0 on the relevant
+coordinates, whose scale is 1 for that reason, and -1 on the others of `sparse`. `noise` is the site's value;
+BoTorch adds 1e-4 to it in the density, and the information gain takes it as `infogain.py` does.
 
 The design is part of the result where D exceeds n: the coordinates of the first points of a Sobol sequence
 are then correlated. With 100 points at D = 1000 and ell0 = 0.5, the off-diagonal sd of the additive cells in
@@ -59,7 +60,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import torch
-from numpyro.infer.util import potential_energy, unconstrain_fn
+from numpyro.infer.util import compute_log_probs, constrain_fn, potential_energy, unconstrain_fn
 
 HERE = Path(__file__).resolve().parent
 for path in (str(HERE), str(HERE.parents[1])):
@@ -83,15 +84,19 @@ S_ACTIVE = 5
 N_DRAWS = 16  # as many as a stored fit keeps
 IRRELEVANT = 1e-4  # the relevance of the other coordinates in `sparse`, over that of the first S_ACTIVE
 NOISE = 1e-2
-SMOKE_DIMS, SMOKE_NS, SMOKE_REPS = (10, 100), (20,), 1
+SMOKE_DIMS, SMOKE_REPS = (10, 100), 1
 
+PARTS = "parts_kernel_dim"
 KEYS = ("cell", "D", "n", "rep", "setting", "ell0", "draw")
 OFFDIAG, SHARE = "offdiag_sd_over_mean_diag", "share_offdiag_below_1e-8"
 _DETERMINISTIC = {"a_sq", "kernel_inv_length_sq", "lengthscale"}  # the other sites are sampled
 
 _SETTINGS = ("dense, sparse and prior are settings of the hyperparameters, not fits: the prior rows are "
              "prior draws, conditioned on no data.")
-_GRADIENT = ("The gradient is that of the potential NUTS uses and includes the prior, whose part at "
+_GRADIENT = ("The columns grad_lik_* are the gradient of the negative log marginal likelihood alone; its "
+             "values below about 1e-30 are not accurate, and a 0 means no more than that. The "
+             "columns grad_abs_mean__* and grad_share_below_1e-12__* are that of the whole potential NUTS uses, "
+             "which includes the prior and so does not vanish where the data say nothing: the prior's part at "
              "any D is log(ell0) / 1.5^2 for kernel_ell and, for a local scale, 0 on the relevant and -1 on the "
              "other coordinates.")
 NOTES = {
@@ -172,23 +177,31 @@ def offdiag_stats(K: np.ndarray, noise: float) -> dict[str, float]:
     return stats
 
 
-def _grad_at(
+def _grads_at(
     cell_key: CellKey, X: np.ndarray, z: np.ndarray
-) -> Callable[[dict[str, np.ndarray]], dict[str, np.ndarray]]:
-    """`potential_grad` on fixed data, compiled once for all parameters."""
+) -> Callable[[dict[str, np.ndarray]], tuple[dict[str, np.ndarray], dict[str, np.ndarray]]]:
+    """`potential_grad` and `likelihood_grad` on fixed data, compiled once for all parameters."""
     cell = CELLS[cell_key]
     model = CellGP(torch.as_tensor(X), torch.as_tensor(z)[:, None], cell=cell).pyro_model.sample
     sampled = [site for site in cell.sites if site not in _DETERMINISTIC]
 
-    @jax.jit
-    def grad(params):
-        at = unconstrain_fn(model, (), {}, params)
-        return jax.grad(lambda free: potential_energy(model, (), {}, free))(at)
+    def potential(free):
+        return potential_energy(model, (), {}, free)
 
-    def grad_of(params: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+    def likelihood(free):
+        return -compute_log_probs(model, (), {}, constrain_fn(model, (), {}, free))[0]["Y"]
+
+    @jax.jit
+    def grads(params):
+        free = unconstrain_fn(model, (), {}, params)
+        return jax.grad(potential)(free), jax.grad(likelihood)(free)
+
+    def grads_of(params: dict[str, np.ndarray]) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray]]:
         values = {site: jnp.asarray(params[site], dtype=jnp.float64) for site in sampled}
-        return {site: np.asarray(value) for site, value in grad(values).items()}
-    return grad_of
+        full, of_likelihood = grads(values)
+        return ({site: np.asarray(value) for site, value in full.items()},
+                {site: np.asarray(value) for site, value in of_likelihood.items()})
+    return grads_of
 
 
 def potential_grad(
@@ -200,16 +213,30 @@ def potential_grad(
     transforms included, in the unconstrained coordinates. `params` holds the sites' own, constrained
     values; deterministic sites in it are ignored.
     """
-    return _grad_at(cell_key, X, z)(params)
+    return _grads_at(cell_key, X, z)(params)[0]
 
 
-def grad_summary(grad: dict[str, np.ndarray]) -> dict[str, float]:
-    """Per site, the mean absolute component and the share of them below 1e-12, NaN if any is not finite."""
+def likelihood_grad(
+    cell_key: CellKey, X: np.ndarray, z: np.ndarray, params: dict[str, np.ndarray]
+) -> dict[str, np.ndarray]:
+    """The part of `potential_grad` that comes from the data: the gradient of the negative log marginal
+    likelihood, NumPyro's log density of the observed site alone, in the same coordinates.
+
+    It is differentiated by itself, and not taken as a difference, so that values far below the rounding
+    error of the prior's part survive. They do so down to about 1e-30: below that, the compiled derivative
+    of the product-lengthscale kernel loses the off-diagonal terms beside the diagonal's and can return 0.
+    """
+    return _grads_at(cell_key, X, z)(params)[1]
+
+
+def grad_summary(grad: dict[str, np.ndarray], kind: str) -> dict[str, float]:
+    """Per site, the mean absolute component and the share of them below 1e-12, NaN if any is not finite,
+    in columns that begin with `kind`."""
     summary = {}
     for site, values in grad.items():
         size, finite = np.abs(values), np.isfinite(values).all()
-        summary[f"grad_abs_mean__{site}"] = float(size.mean()) if finite else math.nan
-        summary[f"grad_share_below_1e-12__{site}"] = float((size < 1e-12).mean()) if finite else math.nan
+        summary[f"{kind}_abs_mean__{site}"] = float(size.mean()) if finite else math.nan
+        summary[f"{kind}_share_below_1e-12__{site}"] = float((size < 1e-12).mean()) if finite else math.nan
     return summary
 
 
@@ -222,7 +249,7 @@ def kernel_dim_rows(cell_key: CellKey, D: int, n: int, rep: int) -> list[dict]:
     """One row per setting: `dense` and `sparse` at each `ELL0`, each prior draw, and the median over the
     draws (`draw` = median) of every quantity, over the draws for which it is finite."""
     X, z = dataset(D, n, rep)
-    grad_of = _grad_at(cell_key, X, z)
+    grads_of = _grads_at(cell_key, X, z)
     settings = [(name, ell0, "", {site: value[None] for site, value in
                                   setting_params(cell_key, D, ell0, n_active).items()}, 0)
                 for name, n_active in (("dense", D), ("sparse", S_ACTIVE)) for ell0 in ELL0]
@@ -232,9 +259,10 @@ def kernel_dim_rows(cell_key: CellKey, D: int, n: int, rep: int) -> list[dict]:
     for name, ell0, draw, params, s in settings:
         K = infogain.kernel_matrix(cell_name(cell_key), X, params, s, None)
         noise = max(float(params["noise"][s]), MIN_INFERRED_NOISE_LEVEL)
+        full, likelihood = grads_of({site: values[s] for site, values in params.items()})
         rows.append({**dict(zip(KEYS, (cell_name(cell_key), D, n, rep, name, ell0, draw))),
-                     **offdiag_stats(K, noise),
-                     **grad_summary(grad_of({site: values[s] for site, values in params.items()}))})
+                     **offdiag_stats(K, noise), **grad_summary(full, "grad"),
+                     **grad_summary(likelihood, "grad_lik")})
     of_draws = rows[-N_DRAWS:]
     return [*rows, {column: "median" if column == "draw" else value if column in KEYS
                     else _finite_median([row[column] for row in of_draws])
@@ -242,14 +270,14 @@ def kernel_dim_rows(cell_key: CellKey, D: int, n: int, rep: int) -> list[dict]:
 
 
 def run_rows(out: Path, cell: str, *, smoke: bool = False) -> None:
-    dims, ns, reps = (SMOKE_DIMS, SMOKE_NS, SMOKE_REPS) if smoke else (DIMS, NS, REPS)
+    dims, reps = (SMOKE_DIMS, SMOKE_REPS) if smoke else (DIMS, REPS)
     rows = []
     for D in dims:
-        for n in ns:
+        for n in NS:
             for rep in range(reps):
                 rows += kernel_dim_rows(tuple(cell.split("-")), D, n, rep)
                 print(f"kernel_dim: {cell} D={D} n={n} rep={rep} done", flush=True)
-    tier_a.write_table(Path(out) / "parts" / f"kernel_dim__{cell}.csv", rows)
+    tier_a.write_table(Path(out) / PARTS / f"kernel_dim__{cell}.csv", rows)
 
 
 # --- merge ---
@@ -301,25 +329,22 @@ def stored_range_checks(table: list[dict], stored: list[dict[str, str]]) -> list
 
 def known_value_checks(table: list[dict]) -> list[dict]:
     """The collapse of the product kernel and the flat ratio of the additive one, both at n = 100."""
+    def absent(D: int) -> str:
+        return f"; no D = {D} in this output, so not judged (a smoke run has D = 10 and 100 only)"
+
     value = _median(table, SHARE, cell="product-lengthscale", D=1000, n=100, setting="dense", ell0=0.1)
     checks = [tier_a._check(
         "dense_collapse", "product-lengthscale/dense/ell0=0.1/D1000/n100", "" if value is None else value,
         "above 0.99", "", None if value is None else value > 0.99,
         "share of off-diagonal entries below 1e-8 of the mean diagonal"
-        + ("; no such row in this output" if value is None else ""))]
+        + (absent(1000) if value is None else ""))]
     for D in (10, 1000):
-        where = {"cell": "additive-amplitude", "D": D, "setting": "sparse", "ell0": 0.5}
-        n = 100
-        if (value := _median(table, OFFDIAG, n=n, **where)) is None:
-            if (value := _median(table, OFFDIAG, n=20, **where)) is not None:
-                n = 20  # a smoke run
+        value = _median(table, OFFDIAG, cell="additive-amplitude", D=D, n=100, setting="sparse", ell0=0.5)
         checks.append(tier_a._check(
-            "additive_ratio_flat_in_D", f"additive-amplitude/sparse/ell0=0.5/D{D}/n{n}",
+            "additive_ratio_flat_in_D", f"additive-amplitude/sparse/ell0=0.5/D{D}/n100",
             "" if value is None else value, 0.346, 0.03,
-            tier_a._within(value, 0.346, 0.03) if value is not None and n == 100 else None,
-            "off-diagonal sd over mean diagonal against sqrt(0.60 / 5)" + (
-                "; no such row in this output" if value is None else
-                "; not judged at n = 20, where the pairs are too few for the tolerance" if n == 20 else "")))
+            None if value is None else tier_a._within(value, 0.346, 0.03),
+            "off-diagonal sd over mean diagonal against sqrt(0.60 / 5)" + (absent(D) if value is None else "")))
     return checks
 
 
@@ -338,9 +363,9 @@ def finite_check(cell: str, rows: list[dict]) -> dict:
 def run_merge(out: Path) -> None:
     folder = Path(out) / "tables"
     parts = {cell: [tier_a._typed(row) for row in tier_a._read_table(path)] for cell in common.CELL_DIRS
-             if (path := Path(out) / "parts" / f"kernel_dim__{cell}.csv").exists()}
+             if (path := Path(out) / PARTS / f"kernel_dim__{cell}.csv").exists()}
     if not parts:
-        raise FileNotFoundError(f"no kernel_dim parts in {out}/parts: run `rows` first")
+        raise FileNotFoundError(f"no kernel_dim parts in {out}/{PARTS}: run `rows` first")
     table = [row for rows in parts.values() for row in by_dimension(rows)]
     fits = folder / "infogain_per_fit.csv"
     tables = {
@@ -366,7 +391,7 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("--out", type=Path, required=True, help="the output directory")
         if name == "rows":
             command.add_argument("--cell", choices=common.CELL_DIRS, required=True)
-            command.add_argument("--smoke", action="store_true", help="D of 10 and 100, n = 20, one repetition")
+            command.add_argument("--smoke", action="store_true", help="D of 10 and 100, one repetition")
     args = parser.parse_args(argv)
     if args.command == "rows":
         run_rows(args.out, args.cell, smoke=args.smoke)

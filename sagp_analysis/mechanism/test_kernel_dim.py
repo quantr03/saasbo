@@ -197,6 +197,48 @@ def test_potential_grad_matches_finite_differences(kernel_dim, cell_key):
             assert grad[site][index] == pytest.approx((up - down) / (2 * h), rel=1e-5, abs=1e-8)
 
 
+@pytest.mark.parametrize("cell_key", CELL_KEYS)
+def test_likelihood_and_prior_gradients_add_up_to_the_full_one(kernel_dim, cell_key):
+    """The prior's part comes from NumPyro's potential of the same model with the observed site hidden."""
+    import jax
+    import jax.numpy as jnp
+    import torch
+    from numpyro.handlers import block
+    from numpyro.infer.util import potential_energy
+    from sagp.gp import CELLS, CellGP
+
+    D, rng = 6, np.random.default_rng(5)
+    X, z = kernel_dim.dataset(D, 12, 0)
+    params = {**kernel_dim.setting_params(cell_key, D, 0.4, 3), "mean": 0.3, "noise": 0.05}
+    for site in ("_a_sq", "_kernel_inv_length_sq", "kernel_ell"):
+        if site in params:
+            params[site] = params[site] * rng.uniform(0.5, 2.0, D)
+    full = kernel_dim.potential_grad(cell_key, X, z, params)
+    likelihood = kernel_dim.likelihood_grad(cell_key, X, z, params)
+    assert set(likelihood) == set(full) == SITES[cell_key[1]]
+
+    model = CellGP(torch.as_tensor(X), torch.as_tensor(z)[:, None], cell=CELLS[cell_key]).pyro_model
+    without_data = block(model.sample, hide=["Y"])
+    prior = jax.grad(lambda at: potential_energy(without_data, (), {}, at))(
+        {site: jnp.asarray(params[site] if site == "mean" else np.log(params[site]), dtype=float)
+         for site in full})
+    for site in full:
+        np.testing.assert_allclose(likelihood[site] + prior[site], full[site], rtol=1e-8, atol=0)
+        assert np.abs(likelihood[site]).max() > 1e-3 and np.abs(prior[site]).max() > 1e-3
+
+
+def test_the_likelihood_gradient_keeps_values_far_below_rounding(kernel_dim):
+    """As the difference of two potentials, or beside the prior's part of order 1, these would be 0."""
+    X, z = kernel_dim.dataset(1000, 20, 0)
+    params = kernel_dim.setting_params(PL, 1000, 0.5, 1000)
+    likelihood = np.abs(kernel_dim.likelihood_grad(PL, X, z, params)["_kernel_inv_length_sq"])
+    assert 0 < likelihood.max() < 1e-18
+    params = kernel_dim.setting_params(AA, 1000, 0.1, 1000)
+    prior_part = (kernel_dim.potential_grad(AA, X, z, params)["kernel_ell"]
+                  - kernel_dim.likelihood_grad(AA, X, z, params)["kernel_ell"])
+    np.testing.assert_allclose(prior_part, math.log(0.1) / 1.5**2, rtol=1e-8)
+
+
 def test_the_local_scales_have_no_prior_gradient_in_the_dense_setting(kernel_dim):
     """At a local scale of 1 the half-Cauchy's part of the gradient is 0, so where the kernel has
     collapsed nothing is left; the lengthscale of an amplitude cell keeps its prior's part."""
@@ -218,7 +260,8 @@ def test_rows_columns(kernel_dim, cell_key):
     assert [settings.count(s) for s in ("dense", "sparse", "prior")] == [6, 6, 17]
     stats = [OFFDIAG, "offdiag_mean_over_mean_diag", SHARE, "ig", "ceiling", "ratio", "diag_mean"]
     grads = {f"{kind}__{site}" for site in SITES[cell_key[1]]
-             for kind in ("grad_abs_mean", "grad_share_below_1e-12")}
+             for kind in ("grad_abs_mean", "grad_share_below_1e-12", "grad_lik_abs_mean",
+                          "grad_lik_share_below_1e-12")}
     for row in rows:
         assert list(row)[:14] == ["cell", "D", "n", "rep", "setting", "ell0", "draw", *stats]
         assert set(list(row)[14:]) == grads
@@ -241,10 +284,11 @@ def test_a_row_holds_the_statistics_and_gradient_of_its_setting(kernel_dim):
     params = kernel_dim.setting_params(PL, 10, 0.28, 5)
     stats = kernel_dim.offdiag_stats(matrix(kernel_dim, PL, X, 0.28, 5), 0.01)
     assert {q: row[q] for q in stats} == pytest.approx(stats)
-    grad = kernel_dim.potential_grad(PL, X, z, params)
-    for site, values in grad.items():
-        assert row[f"grad_abs_mean__{site}"] == pytest.approx(np.abs(values).mean())
-        assert row[f"grad_share_below_1e-12__{site}"] == np.mean(np.abs(values) < 1e-12)
+    for kind, grad in (("grad", kernel_dim.potential_grad(PL, X, z, params)),
+                       ("grad_lik", kernel_dim.likelihood_grad(PL, X, z, params))):
+        for site, values in grad.items():
+            assert row[f"{kind}_abs_mean__{site}"] == pytest.approx(np.abs(values).mean())
+            assert row[f"{kind}_share_below_1e-12__{site}"] == np.mean(np.abs(values) < 1e-12)
     draws = prior_draws(PL, 10, 16, seed=1)
     [row] = [row for row in rows if row["draw"] == 3]
     stats = kernel_dim.offdiag_stats(kernel_matrix("product-lengthscale", X, draws, 3, None),
@@ -254,7 +298,7 @@ def test_a_row_holds_the_statistics_and_gradient_of_its_setting(kernel_dim):
 
 def test_a_gradient_that_is_not_finite_has_no_summary(kernel_dim):
     summary = kernel_dim.grad_summary({"a": np.array([0.0, -2.0]), "b": np.array([np.nan, 1.0]),
-                                       "c": np.asarray(1e-13)})
+                                       "c": np.asarray(1e-13)}, "grad")
     assert (summary["grad_abs_mean__a"], summary["grad_share_below_1e-12__a"]) == (1.0, 0.5)
     assert (summary["grad_abs_mean__c"], summary["grad_share_below_1e-12__c"]) == (1e-13, 1.0)
     assert math.isnan(summary["grad_abs_mean__b"]) and math.isnan(summary["grad_share_below_1e-12__b"])
@@ -273,8 +317,9 @@ def test_rows_covers_the_grid_and_the_smoke_scope(kernel_dim, monkeypatch, tmp_p
     monkeypatch.setattr(kernel_dim, "kernel_dim_rows", rows)
     command = ["rows", "--out", str(tmp_path), "--cell", "product-amplitude"]
     assert kernel_dim.main([*command, "--smoke"]) == 0
-    assert asked == [(PA, 10, 20, 0), (PA, 100, 20, 0)]
-    assert len(read(tmp_path / "parts" / "kernel_dim__product-amplitude.csv")) == 2
+    assert asked == [(PA, 10, 20, 0), (PA, 10, 100, 0), (PA, 100, 20, 0), (PA, 100, 100, 0)]
+    assert len(read(tmp_path / "parts_kernel_dim" / "kernel_dim__product-amplitude.csv")) == 4
+    assert not (tmp_path / "parts").exists()  # where `tier_a.py merge` would stop at the file's name
     asked.clear()
     assert kernel_dim.main(command) == 0
     assert len(asked) == len(set(asked)) == 7 * 2 * 10
@@ -305,7 +350,7 @@ def write_parts(out, **changes):
              "product-lengthscale": part("product-lengthscale", lambda D, rep: 0.4, share=0.995)}
     for cell, rows in {**cells, **changes}.items():
         if rows:
-            common.write_csv(out / "parts" / f"kernel_dim__{cell}.csv", rows)
+            common.write_csv(out / "parts_kernel_dim" / f"kernel_dim__{cell}.csv", rows)
 
 
 def write_stored(out, low, high):
@@ -380,19 +425,18 @@ def test_the_checks_fail_on_wrong_numbers(kernel_dim, tmp_path):
 def test_checks_that_the_output_does_not_cover_are_not_judged(kernel_dim, tmp_path):
     # The smoke scope of one cell, and no table of the stored fits.
     write_parts(tmp_path, **{cell: None for cell in common.CELL_DIRS[1:]}, **{
-        "additive-amplitude": part("additive-amplitude", lambda D, rep: 0.346, Ds=(10, 100), n=(20,))})
+        "additive-amplitude": part("additive-amplitude", lambda D, rep: 0.346, Ds=(10, 100))})
     assert kernel_dim.main(["merge", "--out", str(tmp_path)]) == 0
     found = checks(tmp_path)
     row = found["prior_offdiag_within_stored_range", "additive-amplitude/D100/n20"]
     assert (float(row["value"]), row["passed"]) == (pytest.approx(0.346), "")
     assert "infogain_per_fit" in row["note"]
     assert found["prior_offdiag_within_stored_range", "product-lengthscale/D100/n20"]["value"] == ""
-    # Without n = 100 the ratio is reported at n = 20 and not judged: 190 pairs are too few for 0.03.
-    row = found["additive_ratio_flat_in_D", "additive-amplitude/sparse/ell0=0.5/D10/n20"]
-    assert (float(row["value"]), row["passed"]) == (pytest.approx(0.346), "")
+    assert found["additive_ratio_flat_in_D", "additive-amplitude/sparse/ell0=0.5/D10/n100"]["passed"] == "1"
     for key in (("additive_ratio_flat_in_D", "additive-amplitude/sparse/ell0=0.5/D1000/n100"),
                 ("dense_collapse", "product-lengthscale/dense/ell0=0.1/D1000/n100")):
-        assert (found[key]["value"], found[key]["passed"]) == ("", "") and "no such row" in found[key]["note"]
+        assert (found[key]["value"], found[key]["passed"]) == ("", "")
+        assert "no D = 1000 in this output" in found[key]["note"] and "smoke" in found[key]["note"]
 
 
 def test_merge_without_parts_is_refused(kernel_dim, tmp_path):

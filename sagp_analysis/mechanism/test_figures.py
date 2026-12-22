@@ -44,7 +44,8 @@ def rows(scopes, methods, quantities, **grid):
 
 
 def kernel_dim_rows():
-    """`kernel_dim_by_D`: the gradient is 10^-(k + 1) at the k-th D, and every other row says 9."""
+    """`kernel_dim_by_D`: the likelihood's gradient is 10^-(k + 1) at the k-th D, and the full potential's
+    and every other row that is not to be shown say 9."""
     table = []
     for cell in common.CELL_DIRS:
         site = "kernel_ell" if cell.endswith("amplitude") else "_kernel_inv_length_sq"
@@ -52,8 +53,9 @@ def kernel_dim_rows():
             for n in (20, 100):
                 for setting, ell0s in (("dense", (0.1, 0.5)), ("sparse", (0.1, 0.5)), ("prior", ("",))):
                     for ell0 in ell0s:
-                        for quantity, value in ((f"grad_abs_mean__{site}", 10.0**-(k + 1)),
-                                                ("grad_abs_mean__noise", 9.0),
+                        for quantity, value in ((f"grad_lik_abs_mean__{site}", 10.0**-(k + 1)),
+                                                (f"grad_abs_mean__{site}", 9.0),
+                                                ("grad_lik_abs_mean__noise", 9.0),
                                                 ("offdiag_sd_over_mean_diag", 0.3), ("ratio", 0.6)):
                             shown = n == 100 and (not quantity.startswith("grad") or setting == "dense") \
                                 and not (quantity[0] in "or" and ell0 == 0.1)
@@ -294,13 +296,14 @@ def test_the_gradient_figure_shows_what_aq_act_reads_and_the_stored_query(out, a
 # --- the kernel against the dimension ---
 
 
-def test_the_heatmap_shows_the_dense_lengthscale_gradient_of_each_cell(out, axes):
+def test_the_heatmap_shows_the_dense_likelihood_gradient_of_each_cells_lengthscale(out, axes):
     # At D = 1000 and ell0 = 0.1 the product-lengthscale gradient is 0, and has no logarithm.
     set_rows(out, "kernel_dim_by_D", lambda row: {**row, "median": 0.0} if (
         row["cell"], row["D"], row["ell0"], row["quantity"]) == (
-        "product-lengthscale", 1000, 0.1, "grad_abs_mean___kernel_inv_length_sq") else row)
+        "product-lengthscale", 1000, 0.1, "grad_lik_abs_mean___kernel_inv_length_sq") else row)
     figures.kernel_dim_heatmap(out / "tables", out / "figures")
     panels = axes()[:4]
+    assert "likelihood only; the prior's gradient is not included" in panels[0].figure.get_suptitle()
     assert [ax.get_title() for ax in panels] == list(common.CELL_DIRS)
     for ax in panels:
         [image] = ax.images
@@ -338,7 +341,7 @@ def test_no_line_of_offdiag_vs_D_leaves_its_panel(out, axes):
 
 
 def test_the_dimension_figures_are_skipped_without_their_rows(out, capsys):
-    set_rows(out, "kernel_dim_by_D", lambda row: row if row["n"] == 20 else None)  # as a smoke run
+    set_rows(out, "kernel_dim_by_D", lambda row: row if row["n"] == 20 else None)
     assert figures.main([str(out)]) == 0
     printed = capsys.readouterr().out
     for name in KERNEL_DIM_NAMES:

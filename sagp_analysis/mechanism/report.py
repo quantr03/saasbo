@@ -602,9 +602,10 @@ SECTIONS = (
             ("kernel_dim_heatmap", "offdiag_vs_D"),
             "Exploratory, computed offline and not from the stored runs. The hyperparameters are set (`dense`, "
             "`sparse`) or prior draws (`prior`), never fitted, so nothing here says which setting the runs "
-            "were in. The unit is the repetition, an objective and its design. The gradient includes the "
-            "prior: that of `kernel_ell` keeps the part log(ell0) / 1.5^2 at any D, so a gradient that does "
-            "not vanish in an amplitude cell is no evidence that the data inform the lengthscale. "
+            "were in. The unit is the repetition, an objective and its design. The heatmap shows "
+            "the gradient of the likelihood alone (`grad_lik_*`). That of the whole potential "
+            "(`grad_abs_mean__*`) includes the prior, whose part for `kernel_ell` is log(ell0) / 1.5^2 at any "
+            "D, so where it does not vanish the data need not inform the lengthscale. "
             "In `dense` and `sparse`, `product-amplitude` has a constant term that is not small against its "
             "diagonal, so its matrix is not diagonal there for a reason other than the one HP-K names. Where D "
             "exceeds n, the coordinates of a Sobol design are correlated, which keeps the additive kernels in "

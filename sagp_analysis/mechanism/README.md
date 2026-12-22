@@ -101,8 +101,9 @@ than the run's stops the command.
     python sagp_analysis/mechanism/kernel_dim.py merge --out O
 
 compute how the kernel matrix and the gradient of the potential change as D grows from 10 to 1000. No
-stored run is read. `rows` takes one cell and writes `O/parts/kernel_dim__C.csv`; `--smoke` takes D = 10
-and 100, n = 20 and one repetition. `merge` writes to `O/tables/`, from the parts that exist:
+stored run is read. `rows` takes one cell and writes `O/parts_kernel_dim/kernel_dim__C.csv`, a directory
+that `tier_a.py merge` does not read; `--smoke` takes D = 10 and 100 and one repetition. `merge` writes to
+`O/tables/`, from the parts that exist:
 
 - `kernel_dim`, one row per setting of the hyperparameters: `dense`, `sparse` and `prior`. The docstring
   of `kernel_dim.py` gives the values of every cell. They are set or drawn from the prior, never fitted.
@@ -111,11 +112,9 @@ and 100, n = 20 and one repetition. `merge` writes to `O/tables/`, from the part
 - `crosschecks_kernel_dim` and `notes_kernel_dim`. The check of the prior draws against the stored fits
   needs `O/tables/infogain_per_fit.csv`, so `O` is the output of the Tier A jobs.
 
-`tier_a.py merge` stops at a part whose name does not end in a family or Bencher task. To repeat it on an
-`O` that holds the parts of `kernel_dim.py`, move those out of `O/parts/` first.
-
-The gradient includes the prior. For the lengthscale of the amplitude cells that part does not depend on
-D, so their gradient does not vanish even where the data say nothing.
+Both tables hold two gradients per site: `grad_lik_*` of the marginal likelihood alone, which the heatmap
+shows, and `grad_abs_mean__*` and `grad_share_below_1e-12__*` of the whole potential. The latter includes the
+prior, whose part does not vanish as D grows.
 
 ## Tests
 

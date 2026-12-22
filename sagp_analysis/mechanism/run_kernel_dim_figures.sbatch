@@ -8,10 +8,11 @@
 #SBATCH --output=logs/%x_%j.out
 #
 # Tables of the kernel against the dimension, part of the exploratory mechanism analyses (outside the
-# preregistered SQ1 to SQ3), from the parts that run_kernel_dim.sbatch wrote, then the report and the
-# figures again: the *kernel_dim* tables, verdicts.csv, REPORT.md, summary.json and figures/ in $OUT. The
-# Tier A and Tier B tables that $OUT holds stay as they are, since tier_a.py merge is not run. Submit from
-# $REPO, the worktree of feat/mechanism-analyses, so that logs/ resolves, with the id of the array job:
+# preregistered SQ1 to SQ3), from what run_kernel_dim.sbatch wrote to $OUT/parts_kernel_dim/, then the
+# report and the figures again: the *kernel_dim* tables, verdicts.csv, REPORT.md, summary.json and
+# figures/ in $OUT. The Tier A and Tier B tables that $OUT holds stay as they are, since tier_a.py merge is
+# not run. Submit from $REPO, the worktree of feat/mechanism-analyses, so that logs/ resolves, with the id
+# of the array job:
 #   cd $WRKDIR/saasbo-mechanism && mkdir -p logs
 # Smoke (reads and writes out/smoke-<stamp>/):
 #   sbatch --dependency=afterok:<kernel_dim id> --export=ALL,REPO=$WRKDIR/saasbo-mechanism,STAMP=<stamp>,SMOKE=1 sagp_analysis/mechanism/run_kernel_dim_figures.sbatch
