@@ -27,14 +27,19 @@ def tables(tmp_path):
     return tmp_path / "tables"
 
 
+def read(path):
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
 def judge(tables, name):
     claim = next(claim for claim in report.CLAIMS if claim.name == name)
     return report.judge(claim, report.reader(tables))[0]
 
 
-def summary(rows):
+def summary(rows, n_seeds=10):
     """Rows as `summarize` writes them, from (columns, median) pairs."""
-    return [{**where, "median": median, "low": median, "high": median, "n_seeds": 10}
+    return [{"n_seeds": n_seeds, **where, "median": median, "low": median, "high": median}
             for where, median in rows]
 
 
@@ -109,13 +114,36 @@ def test_a_share_is_weighted_by_iterations_and_taken_over_seeds(tables):
     assert "on 8 of 8 families" in row["readout"]
 
 
+def test_every_readout_states_the_smallest_seed_count(tables):
+    write_shares(tables, "inactive", split(0.5, 8, 0))
+    assert judge(tables, "BD-inact")["readout"].endswith("smallest n_seeds 3")
+    # One family with a single seed is enough to show.
+    rows = [row for row in read(tables / "boundary_per_run.csv")
+            if row["family"] != "decoupled" or row["seed"] == "0"]
+    common.write_csv(tables / "boundary_per_run.csv", rows)
+    row = judge(tables, "BD-inact")
+    assert row["verdict"] == "contradicted" and row["readout"].endswith("smallest n_seeds 1")
+
+
+def test_a_derived_number_has_the_seed_count_of_its_smallest_input(tables):
+    write_contraction(tables, split(0.05, 8, 0), split(0.05, 8, 0), split(0.5, 8, 0))
+    rows = read(tables / "contraction_by_t.csv")
+    for row in rows:
+        if (row["family"], row["group"], row["quantity"]) == ("decoupled", "active", "contraction"):
+            row["n_seeds"] = 4
+    common.write_csv(tables / "contraction_by_t.csv", rows)
+    assert "smallest n_seeds 4" in judge(tables, "UD-ell")["readout"]
+
+
 # --- the other rules ---
 
 
 def test_bd_act(tables):
     for share, verdict in ((0.11, "supported"), (0.05, "not determined"), (0.01, "contradicted")):
         write_shares(tables, "active_opt_interior", split(share, 6, 0.05))
-        assert judge(tables, "BD-act")["verdict"] == verdict
+        row = judge(tables, "BD-act")
+        assert row["verdict"] == verdict
+        assert '"present already in the prior" is not measured' in row["readout"]
 
 
 @pytest.mark.parametrize("faces, vertices, verdict", [
@@ -131,35 +159,90 @@ def test_bd_faces(tables, faces, vertices, verdict):
     assert judge(tables, "BD-faces")["verdict"] == verdict
 
 
-@pytest.mark.parametrize("excluded, verdict", [
-    (1.0, "supported"), (0.25, "not determined"), (0.0, "contradicted")])
-def test_sampler_rules(tables, excluded, verdict):
+def write_fits(tables, excluded, in_ell):
+    """`sampler_per_fit`: two seeds of ten fits, with the given share of them excluded, and by family the
+    share in which the lengthscale group has the largest finite R-hat. PA's fits say the opposite."""
     common.write_csv(tables / "sampler_per_fit.csv", [
         {"family": family, "method": method, "seed": seed, "t": t,
-         "excluded": float(t < 4 * excluded) if method == AA else 0.5,
-         "r_hat_max_native": "nan", "r_hat_max_ell": 1.4 if t else 1.1, "r_hat_max_global": 1.2}
-        for family in common.FAMILIES for method in (AA, PA) for seed in range(2) for t in range(4)])
+         "excluded": float(t < 10 * excluded) if method == AA else 0.5, "r_hat_max_native": 1.3,
+         "r_hat_max_ell": 1.4 if (t < round(10 * in_ell[family])) == (method == AA) else 1.1,
+         "r_hat_max_global": "nan"}
+        for family in common.FAMILIES for method in (AA, PA) for seed in range(2) for t in range(10)])
+
+
+@pytest.mark.parametrize("excluded, verdict", [
+    (1.0, "supported"), (0.2, "not determined"), (0.0, "contradicted")])
+def test_hp_s(tables, excluded, verdict):
+    write_fits(tables, excluded, split(0.5, 8, 0))
     assert judge(tables, "HP-S")["verdict"] == verdict
+
+
+@pytest.mark.parametrize("excluded, in_ell, verdict", [
+    (1.0, split(0.5, 6, 0.0), "supported"),
+    (1.0, split(0.5, 5, 0.3), "not determined"),
+    (0.5, split(0.9, 8, 0), "not determined"),  # the group is there, but the fits pass
+    (1.0, split(0.2, 6, 0.9), "contradicted"),
+    (0.0, split(0.2, 6, 0.9), "contradicted"),
+    (1.0, split(0.3, 8, 0), "not determined"),
+])
+def test_ud_samp_rests_on_where_the_largest_r_hat_sits(tables, excluded, in_ell, verdict):
+    write_fits(tables, excluded, in_ell)
     row = judge(tables, "UD-samp")
     assert row["verdict"] == verdict
-    assert "in the group ell (75 % of 64 fits)" in row["readout"]
+    assert "does not show that undetermined directions cause the failure" in row["readout"]
 
 
-def write_infogain(tables, ratio):
-    # The largest over the iterations counts, wherever it is.
+def test_a_run_without_any_finite_r_hat_does_not_count_for_ud_samp(tables):
+    write_fits(tables, 1.0, split(0.5, 8, 0))
+    rows = [{**row, "r_hat_max_native": "nan", "r_hat_max_ell": "nan"}
+            for row in read(tables / "sampler_per_fit.csv")]
+    common.write_csv(tables / "sampler_per_fit.csv", rows)
+    assert judge(tables, "UD-samp")["verdict"] == "not determined"
+
+
+def write_infogain(tables, ratio, short=()):
+    """The ratio at t = 20, where the largest counts, and 0.1 later; the families `short` lack t = 100."""
     common.write_csv(tables / "infogain_by_t.csv", summary([
-        ({"family": family, "method": method, "t": t, "quantity": "ratio"},
-         (ratio if t == 20 else 0.1) if method == AA else 0.7)
-        for family in common.FAMILIES for method in (AA, PA) for t in (20, LAST)] + [
-        ({"family": "aligned3", "method": method, "t": LAST, "quantity": "share_fits_ok"}, share)
-        for method, share in ((AA, 0.0), (PA, 0.5))]))
+        ({"family": family, "method": method, "t": t, "quantity": quantity},
+         0.0 if quantity == "share_fits_ok" else 0.7 if method == PA else ratio if t == 20 else 0.1)
+        for family in common.FAMILIES for method in (AA, PA) for t in common.T_GRID
+        for quantity in ("ratio", "share_fits_ok") if not (family in short and t == 100)]))
 
 
 def test_hp_k(tables):
     for ratio, verdict in ((0.45, "supported"), (0.7, "not determined"), (0.95, "contradicted")):
         write_infogain(tables, ratio)
         row = judge(tables, "HP-K")
-        assert row["verdict"] == verdict and "share_fits_ok 0.00; partial" in row["readout"]
+        assert row["verdict"] == verdict
+        assert "share_fits_ok 0.00" in row["readout"] and "partial" in row["readout"]
+
+
+@pytest.mark.parametrize("ratio, verdict", [(0.4, "supported"), (0.95, "contradicted")])
+def test_a_family_with_a_missing_iteration_does_not_count(tables, ratio, verdict):
+    write_infogain(tables, ratio, short=common.FAMILIES[:2])
+    row = judge(tables, "HP-K")
+    assert row["verdict"] == verdict and "of 6 families" in row["readout"]
+    write_infogain(tables, ratio, short=common.FAMILIES[:3])
+    row = judge(tables, "HP-K")
+    assert row["verdict"] == "not determined"
+    assert "iterations found of the 10 needed: aligned3 9, aligned10 9, anti_aligned 9" in row["readout"]
+
+
+@pytest.mark.parametrize("name", ["HP-K", "SC"])
+def test_the_last_iteration_alone_decides_nothing(tables, name):
+    write_size(tables, 0.4)
+    write_infogain(tables, 0.4)
+    common.write_csv(tables / "infogain_by_t.csv", [
+        row for row in read(tables / "infogain_by_t.csv") if row["t"] == str(LAST)])
+    row = judge(tables, name)
+    assert row["verdict"] == "not determined" and "aligned3 1," in row["readout"]
+
+
+def write_size(tables, difference):
+    common.write_csv(tables / "size_contrast.csv", [
+        *({"kind": "size", "method": AA, "t": t, "difference": value, "n_aligned3": 10, "n_aligned10": 9}
+          for t, value in ((100, 0.2), (LAST, difference))),
+        {"kind": "oracle_gap", "family": "aligned3", "method": AA, "t": LAST, "median": 9.0}])
 
 
 @pytest.mark.parametrize("difference, ratio, verdict", [
@@ -168,11 +251,9 @@ def test_hp_k(tables):
 ])
 def test_sc_needs_both_parts(tables, difference, ratio, verdict):
     write_infogain(tables, ratio)
-    common.write_csv(tables / "size_contrast.csv", [
-        {"kind": "size", "method": AA, "t": 100, "difference": 0.2, "n_aligned3": 10},
-        {"kind": "size", "method": AA, "t": LAST, "difference": difference, "n_aligned3": 10},
-        {"kind": "oracle_gap", "family": "aligned3", "method": AA, "t": LAST, "median": 9.0}])
-    assert judge(tables, "SC")["verdict"] == verdict
+    write_size(tables, difference)
+    row = judge(tables, "SC")
+    assert row["verdict"] == verdict and "smallest n_seeds 9" in row["readout"]
 
 
 @pytest.mark.parametrize("active, inactive, verdict", [
@@ -200,6 +281,16 @@ def test_the_rules_that_wait_for_the_replays(tables, moved, gradient, flat, act)
             (PA, "active", "grad_start", 3.0))]))
     assert judge(tables, "AQ-flat")["verdict"] == flat
     assert judge(tables, "AQ-act")["verdict"] == act
+
+
+@pytest.mark.parametrize("denominator", [0.0, "nan", "", None])
+def test_aq_act_without_a_denominator_is_not_determined(tables, denominator):
+    common.write_csv(tables / "acq_by_group.csv", summary([
+        ({"family": family, "method": method, "group": "active", "t": LAST, "quantity": "grad_start"}, value)
+        for family in common.FAMILIES for method, value in ((AA, 3.0), (PA, denominator))
+        if value is not None]))
+    row = judge(tables, "AQ-act")
+    assert (row["verdict"], row["value"]) == ("not determined", "none")
 
 
 def test_ud_prior_points_to_the_existing_analysis(tables):
@@ -241,11 +332,6 @@ def test_bencher_rows_are_no_families(tables):
 # --- the files ---
 
 
-def read(path):
-    with path.open(newline="") as handle:
-        return list(csv.DictReader(handle))
-
-
 def test_the_three_files(tables):
     out = tables.parent
     write_shares(tables, "inactive", split(0.5, 8, 0))
@@ -264,7 +350,9 @@ def test_the_three_files(tables):
 
     verdicts = read(out / "verdicts.csv")
     assert list(verdicts[0]) == ["claim", "expectation", "readout", "value", "interval", "verdict",
-                                 "table", "figure"]
+                                 "table", "figure", "note"]
+    for row in verdicts:
+        assert row["note"].startswith("exploratory;") and "range of the family medians" in row["note"]
     assert [row["claim"] for row in verdicts] == D1
 
     text = (out / "REPORT.md").read_text()

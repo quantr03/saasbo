@@ -20,10 +20,12 @@
 # interpreter of the figures, which need pandas and matplotlib.
 set -eo pipefail
 
-if [ -z "${REPO:-}" ] || [ "$(readlink -f "$REPO")" = "$(readlink -f "$WRKDIR/saasbo")" ]; then
-    echo "set REPO to the worktree of feat/mechanism-analyses, not to the shared checkout" >&2
-    exit 2
-fi
+for shared in "$WRKDIR/saasbo" "$WRKDIR/saasbo-bencher"; do
+    if [ -z "${REPO:-}" ] || [ "$(readlink -f "$REPO")" = "$(readlink -f "$shared")" ]; then
+        echo "set REPO to the worktree of feat/mechanism-analyses, not to a checkout that holds runs" >&2
+        exit 2
+    fi
+done
 if [ -z "${STAMP:-}" ]; then
     echo "set STAMP, the name of the output directory" >&2
     exit 2
@@ -45,7 +47,7 @@ set -u
 echo "node: $(hostname)  start: $(date -Is)  repo: $REPO at $(git -C "$REPO" rev-parse --short HEAD)"
 
 cd "$REPO"
-# One --runs with both roots: the option takes a list, and a second --runs would replace the first.
+# merge requires the roots of the runs, only to check that $OUT lies in neither.
 python sagp_analysis/mechanism/tier_a.py merge --out "$OUT" --repo "$REPO" --runs "$RUNS" "$BENCH"
 python sagp_analysis/mechanism/report.py --out "$OUT" --repo "$REPO"
 "$FIG_PY" sagp_analysis/mechanism/figures.py "$OUT"

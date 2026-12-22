@@ -5,8 +5,9 @@
 
 reads `<out>/tables/`, which `tier_a.py merge` writes, and writes `<out>/figures/<name>.png` and `.pdf`.
 It needs pandas and matplotlib, and no run and no model code. Each function of `FIGURES` draws one
-figure from the tables directory into the output directory. One whose table is absent, or holds no row
-it could show, raises `Skip`; `main` then prints a line and goes on, and still exits 0.
+figure from the tables directory into the output directory. One whose table is absent or empty, or holds
+no row it could show, raises `Skip`. `main` prints a line for it, and one with "FAILED" for any other
+error in a figure, goes on to the next and still exits 0, so its output has to be read.
 
 The colors, markers, labels and rcParams are those of
 `sagp_analysis/narrative/2026-10-05-1053/figures.py`, so a method keeps its color across the thesis.
@@ -69,12 +70,19 @@ class Skip(Exception):
 # --- helpers ---
 
 
+def _read(path: Path) -> pd.DataFrame:
+    if not path.exists():
+        raise Skip(f"{path.name} is absent")
+    try:
+        return pd.read_csv(path)
+    except pd.errors.EmptyDataError:
+        raise Skip(f"{path.name} is empty") from None
+
+
 def load(tables: Path, name: str, scopes: Iterable[str] = common.FAMILIES) -> pd.DataFrame:
     """The rows of a table on `scopes`, by default the synthetic families."""
     path = Path(tables) / f"{name}.csv"
-    if not path.exists():
-        raise Skip(f"{path.name} is absent")
-    table = pd.read_csv(path)
+    table = _read(path)
     table = table[table.family.isin(tuple(scopes))]
     if table.empty:
         raise Skip(f"{path.name} has no rows on {', '.join(scopes)}")
@@ -177,7 +185,8 @@ def inheritance(tables: Path, out: Path) -> None:
     for i, t_bin in enumerate(bins):
         for ax, scope in zip(axes[i], scopes):
             rows = table[(table.family == scope) & (table.t_bin == t_bin)]
-            shares = rows.pivot(index="method", columns="quantity", values="median").reindex(methods)
+            shares = rows.pivot(index="method", columns="quantity", values="median")
+            shares = shares.reindex(index=methods, columns=list(KINDS)).fillna(0.0)  # no bar if absent
             bottom = 0.0
             for kind, (_, color) in KINDS.items():
                 ax.bar(range(len(methods)), shares[kind], bottom=bottom, color=color, width=0.75)
@@ -311,11 +320,11 @@ def contraction(tables: Path, out: Path) -> None:
 
 
 def _oracle_gaps(tables: Path, last: int) -> pd.DataFrame | None:
-    """The gaps to `oracle_S` at `last`; None if there are none, as without `oracle_S` runs."""
+    """The gaps to `oracle_S` at `last`; None without the table or without `oracle_S` runs."""
     path = Path(tables) / "size_contrast.csv"
     if not path.exists():
         return None
-    table = pd.read_csv(path)
+    table = _read(path)
     table = table[(table.kind == "oracle_gap") & (table.t == last)]
     return None if table.empty else table  # without any gap, the file has no column `family`
 
@@ -370,6 +379,8 @@ def _intervals(ax, points: list[tuple[float, float, float, float]], method: str,
 def infogain_ratio(tables: Path, out: Path) -> None:
     table = load(tables, "infogain_by_t")
     table = table[table.quantity == "ratio"]
+    if table.empty:
+        raise Skip("infogain_by_t.csv has no ratio")
     fig, axes, scopes = panels(table, common.FAMILIES, ["information gain\nover its ceiling"])
     for ax, scope in zip(axes[0], scopes):
         ax.axhline(1.0, color=MUTED, lw=1)
@@ -399,6 +410,9 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{figure.__name__}: drawn", flush=True)
             except Skip as reason:
                 print(f"{figure.__name__}: skipped, {reason}", flush=True)
+            except Exception as error:  # one bad table must not cost the other figures
+                plt.close("all")
+                print(f"{figure.__name__}: FAILED, {type(error).__name__}: {error}", flush=True)
     return 0
 
 

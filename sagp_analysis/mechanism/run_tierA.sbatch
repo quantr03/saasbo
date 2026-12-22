@@ -19,10 +19,12 @@
 # RUNS and BENCH override the roots of the synthetic and the Bencher runs.
 set -eo pipefail
 
-if [ -z "${REPO:-}" ] || [ "$(readlink -f "$REPO")" = "$(readlink -f "$WRKDIR/saasbo")" ]; then
-    echo "set REPO to the worktree of feat/mechanism-analyses, not to the shared checkout" >&2
-    exit 2
-fi
+for shared in "$WRKDIR/saasbo" "$WRKDIR/saasbo-bencher"; do
+    if [ -z "${REPO:-}" ] || [ "$(readlink -f "$REPO")" = "$(readlink -f "$shared")" ]; then
+        echo "set REPO to the worktree of feat/mechanism-analyses, not to a checkout that holds runs" >&2
+        exit 2
+    fi
+done
 if [ -z "${STAMP:-}" ]; then
     echo "set STAMP, the name of the output directory" >&2
     exit 2

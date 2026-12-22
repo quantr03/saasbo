@@ -98,6 +98,41 @@ def test_a_figure_without_its_table_is_skipped(out, capsys):
     assert "infogain_ratio.png" not in drawn(out) and "regret_vs_size.png" in drawn(out)
 
 
+@pytest.mark.parametrize("text", ["", "\n"])
+def test_an_empty_table_skips_its_figure_only(out, capsys, text):
+    for name in ("infogain_by_t", "size_contrast"):
+        (out / "tables" / f"{name}.csv").write_text(text)
+    assert figures.main([str(out)]) == 0
+    printed = capsys.readouterr().out
+    assert "infogain_ratio: skipped, infogain_by_t.csv is empty" in printed
+    assert "regret_vs_size: skipped, size_contrast.csv is empty" in printed
+    assert printed.count(": drawn") == len(NAMES) - 2 and "FAILED" not in printed
+
+
+def test_a_family_without_one_bin_is_drawn(out):
+    table = [row for row in rows(FAMILIES, METHODS, figures.KINDS, group=("inactive",),
+                                 t_bin=("20-39", "40-99"))
+             if (row["family"], row["t_bin"]) != ("aligned10", "40-99")]
+    common.write_csv(out / "tables" / "inheritance_by_bin.csv", table)
+    figures.inheritance(out / "tables", out / "figures")
+    assert "inheritance.png" in drawn(out)
+
+
+def test_a_table_without_the_ratio_skips_its_figure(out, capsys):
+    common.write_csv(out / "tables" / "infogain_by_t.csv", rows(FAMILIES, CELLS, ("ig",), t=TS))
+    assert figures.main([str(out)]) == 0
+    assert "infogain_ratio: skipped, infogain_by_t.csv has no ratio" in capsys.readouterr().out
+
+
+def test_an_error_in_one_figure_does_not_stop_the_others(out, capsys):
+    # A table without a column the figure needs: no known form of the driver's output.
+    common.write_csv(out / "tables" / "otsd_by_t.csv", [{"family": "aligned3", "method": "sobol"}])
+    assert figures.main([str(out)]) == 0
+    printed = capsys.readouterr().out
+    assert "otsd_ratio: FAILED, AttributeError" in printed
+    assert "infogain_ratio: drawn" in printed and not figures.plt.get_fignums()
+
+
 def test_regret_vs_size_without_oracle_runs(out):
     # As `merge` writes the table when no gap exists: without the column `family`.
     common.write_csv(out / "tables" / "size_contrast.csv",
