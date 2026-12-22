@@ -122,6 +122,11 @@ def face_rows(run: common.Run, groups: dict[str, np.ndarray]) -> list[dict]:
     return rows
 
 
+def bin_label(t: int, bins: tuple[tuple[int, int], ...]) -> str | None:
+    """The closed interval of `bins` that holds t, written "20-39", or None if none does."""
+    return next((f"{a}-{b}" for a, b in bins if a <= t <= b), None)
+
+
 def summarize(
     rows: list[dict], by: tuple[str, ...] = ("family", "method", "group", "band", "t_bin"),
     bins: tuple[tuple[int, int], ...] = common.T_BINS,
@@ -131,9 +136,9 @@ def summarize(
     A run (family, method, seed) gives one number per cell, its mean over the cell's iterations;
     `median`, `low` and `high` are `common.seed_interval` over those numbers and `n_seeds` counts them.
     The quantities get separate rows because `share_correct_end` may be defined on fewer seeds than
-    `share`. `by` names columns of `rows`, or `t_bin`, the closed interval of `bins` that holds t,
-    written "20-39"; with `t_bin`, a row whose t is in no bin is dropped. Rows of `inheritance_rows`
-    have no `band` and rows of `face_rows` neither `band` nor `group`, so they need their own `by`.
+    `share`. `by` names columns of `rows`, or `t_bin`, the `bin_label` of t; with
+    `t_bin`, a row whose t is in no bin is dropped. Rows of `inheritance_rows` have no `band` and rows
+    of `face_rows` neither `band` nor `group`, so they need their own `by`.
     The counts of `face_rows` are cumulative, and a `t_bin` would average them over its iterations:
     reduce them by `t`. `ValueError` unless `by` holds `family` and `method`: runs of different ones
     would count as further seeds.
@@ -143,7 +148,7 @@ def summarize(
     cells: dict[tuple, dict[tuple, list[float]]] = {}
     for row in rows:
         if "t_bin" in by:
-            label = next((f"{a}-{b}" for a, b in bins if a <= row["t"] <= b), None)
+            label = bin_label(row["t"], bins)
             if label is None:
                 continue
             row = {**row, "t_bin": label}

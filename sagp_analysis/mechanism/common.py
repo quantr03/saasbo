@@ -4,7 +4,7 @@ Everything here reads finished run directories in the format `experiments/runlog
 changes nothing in them. An analysis takes its runs from `load_run` or `iter_runs`, which refuse a
 directory whose files disagree with each other, its coordinate groups from `coordinate_groups`,
 `model_active` or `dominant_mask`, and its intervals from `seed_interval`, so that no two analyses
-split or pool differently. Only numpy and the standard library are used; `x_star_for` alone imports
+split or pool differently. Only numpy and the standard library are used; `labels_for` alone imports
 `synthobj`.
 """
 from __future__ import annotations
@@ -199,8 +199,9 @@ def native_site(draws: dict[str, np.ndarray]) -> str:
 # --- coordinate groups ---
 
 
-def x_star_for(run: Run, repo: Path) -> np.ndarray:
-    """The maximizer (D,) of the run's synthetic objective, rebuilt with the `synthobj` of `repo`.
+def labels_for(run: Run, repo: Path) -> tuple[np.ndarray, tuple[tuple[int, int], ...]]:
+    """The maximizer (D,) and the interaction pairs of the run's synthetic objective, which is
+    rebuilt with the `synthobj` of `repo`.
 
     `ValueError` if the rebuilt `f_star` is not the manifest's to 1e-4.
     """
@@ -211,7 +212,12 @@ def x_star_for(run: Run, repo: Path) -> np.ndarray:
     labels = make_family(run.family, run.seed, D=run.D).labels
     if not abs(labels.f_star - run.f_star) <= 1e-4:
         raise ValueError(f"{run.dir}: rebuilt f_star {labels.f_star}, the manifest has {run.f_star}")
-    return labels.x_star
+    return labels.x_star, labels.pairs
+
+
+def x_star_for(run: Run, repo: Path) -> np.ndarray:
+    """The maximizer (D,) alone, with the check of `labels_for`."""
+    return labels_for(run, repo)[0]
 
 
 def _mask(D: int, members: Iterable[int]) -> np.ndarray:

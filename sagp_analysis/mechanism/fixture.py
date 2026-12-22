@@ -170,6 +170,7 @@ def _write_run(run_dir: Path, family: str, method: str, seed: int) -> None:
         "D": D, "T": T, "n_init": N_INIT, "family": family, "method": label, "seed": seed,
         "objective": {"D": D, "S": list(S), "f_star": F_STAR[family], "family": family,
                       "gamma": 0.0, "noise_sd": 0.01, "seed": seed},
+        "alpha": None, "ell_prior": [0.0, 1.5],
         "env": {"jax_device": "cpu"},
     }
     (run_dir / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")

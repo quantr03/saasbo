@@ -23,13 +23,46 @@ planned and do not exist yet.
 | `complexity.py` | regret against the number of active coordinates and against `oracle_S` |
 | `hyper.py`, `prior_draws.py` | hyperparameter trajectories, and the prior draws they are compared with |
 | `infogain.py` | information gain against its ceiling |
+| `tier_a.py` | the command line that runs the modules above over the stored runs and writes the tables |
 | `kernel_dim.py` | off-diagonal kernel values against the dimension |
 | `sobol_fits.py`, `ell_profile.py` | fits on Sobol designs, and likelihood profiles |
 | `acq_tables.py` | tables from the acquisition replays of `experiments/acq_replay.py` |
 | `figures.py` | every figure, from the tables only |
 | `report.py` | `REPORT.md`, `verdicts.csv`, `summary.json` |
 
-Table code uses numpy and the standard library. Outputs go to `out/<STAMP>/`.
+Table code uses numpy, scipy and the standard library; `prior_draws.py` and `infogain.py` also load
+`sagp`, and with it jax and torch. Outputs go to `out/<STAMP>/`.
+
+## The Tier A tables
+
+    python sagp_analysis/mechanism/tier_a.py tables   --runs R --out O --repo P (--family F | --bench-task T) [--smoke]
+    python sagp_analysis/mechanism/tier_a.py infogain --runs R --out O --repo P  --family F                   [--smoke]
+    python sagp_analysis/mechanism/tier_a.py merge    --out O --repo P [--runs R ...]
+
+- `tables` writes every table but the information gain for one objective family or Bencher task, to
+  `O/parts/<table>__<family or task>.csv`. `infogain` does the same for the information gain, whose
+  checks go to `crosschecks__<family>__infogain.csv`, so the two may run at the same time.
+- `merge` concatenates the parts into `O/tables/<table>.csv` and adds `sampler_all_fits`,
+  `size_contrast`, `r2d2_pointer.json` and the checks that need all families. It reads no run; give it
+  `--runs` to have `O` checked against those roots.
+- `--smoke` takes seed 0 of `additive-amplitude`, `sobol` and `dsp_map`, and for `infogain` of
+  `additive-amplitude` at t = 20, 100 and 199. `--repo` is the repository root.
+
+`tables/notes.csv` says what each table holds and how far it can be read (`NOTES` in `tier_a.py`). Three
+points matter throughout:
+
+- The dominant/secondary split of a Bencher task is defined from where the best points of `dsp_map` sit
+  on the border. A boundary share split that way is circular, and is shown only beside the unsplit
+  share, group `all`.
+- The local scales are compared with their prior only on groups that were not defined from the same
+  draws. On `model_active` and `model_inactive` the contraction covers `kernel_ell` alone, so the
+  lengthscale cells have no contraction there.
+- A table that would have no rows is not written. A run that is absent, unfinished or damaged is left
+  out, and `inventory` gives the reason; so does the row of a cell's run whose prior settings differ
+  from those of `prior_draws.py`, which is left out of the contraction only.
+
+A cross-check never stops a job. In `crosschecks`, `passed` is 1, 0, or empty where the check does not
+apply, for example because the merge does not cover all families.
 
 ## Tests
 

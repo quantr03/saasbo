@@ -8,6 +8,7 @@ number of comparisons.
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 
 import numpy as np
 from scipy import stats
@@ -19,16 +20,17 @@ SMALL, LARGE = "aligned3", "aligned10"  # the families that `size_contrast` comp
 ORACLE = "oracle_S"
 
 
-def regret_rows(run: common.Run) -> list[dict]:
-    """`z` = log10 of the simple regret, floored at `REGRET_FLOOR`, at each t of `common.T_GRID`.
+def regret_rows(run: common.Run, ts: Iterable[int] | None = None) -> list[dict]:
+    """`z` = log10 of the simple regret, floored at `REGRET_FLOOR`, at each t of `ts`.
 
-    A grid point the run does not reach has no row, and neither has a NaN regret, which every
-    iteration has on a task without a known optimum.
+    `ts` is `common.T_GRID` by default. A grid point the run does not reach has no row, and neither
+    has a NaN regret, which every iteration has on a task without a known optimum.
     """
+    ts = common.T_GRID if ts is None else tuple(ts)
     rows = []
     for stored in run.rows:
         t, regret = int(stored["t"]), float(stored["regret"])
-        if t in common.T_GRID and not math.isnan(regret):
+        if t in ts and not math.isnan(regret):
             rows.append({"family": run.family, "method": run.method, "seed": run.seed, "t": t,
                          "z": math.log10(max(regret, REGRET_FLOOR))})
     return rows

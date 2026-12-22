@@ -230,6 +230,18 @@ def test_x_star_for_checks_f_star(root):
             common.x_star_for(dataclasses.replace(run, f_star=wrong), REPO)
 
 
+def test_labels_for_gives_the_pairs_with_the_maximizer(root):
+    from synthobj.families import make_family
+
+    labels = make_family("interaction_g0.50", 0).labels
+    run = dataclasses.replace(common.load_run(root / "aligned3" / AA / "seed00"), D=100,
+                              family="interaction_g0.50", S=labels.S, f_star=labels.f_star)
+    x_star, pairs = common.labels_for(run, REPO)
+    assert np.array_equal(x_star, labels.x_star) and pairs == labels.pairs and len(pairs) == 2
+    with pytest.raises(ValueError, match="f_star"):
+        common.labels_for(dataclasses.replace(run, f_star=labels.f_star + 2e-4), REPO)
+
+
 def test_groups_split_by_x_star(root):
     run = common.load_run(root / "aligned3" / AA / "seed00")
     x_star = np.full(6, 0.5)

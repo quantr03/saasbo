@@ -14,7 +14,7 @@ is empty at some t takes nothing from the fit at t.
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 
 import numpy as np
 from scipy.stats import ks_2samp
@@ -109,17 +109,19 @@ def _within_sd(fits: list[np.ndarray]) -> float:
 
 
 def contraction_rows(
-    run: common.Run, groups: dict[str, np.ndarray], prior: dict[str, np.ndarray]
+    run: common.Run, groups: dict[str, np.ndarray], prior: dict[str, np.ndarray],
+    ts: Iterable[int] | None = None,
 ) -> list[dict]:
     """Per grid point, group and site of `PRIOR_LOG_SD`, the draws against `prior`, on the log scale.
 
-    `prior` maps a site to an array of draws from its prior, of any shape. A grid point t of
-    `common.T_GRID` within the run's BO rows pools the fits t-2 .. t+2 that exist, their draws and the
-    group's coordinates, because one fit keeps 16 draws. The columns are those of `pooled_stats`, and
-    `within_sd`, the median over fits and coordinates of the standard deviation over one fit's draws:
-    it is small for a chain that is stuck at a prior-like value per coordinate, which pools to the
-    prior just as a chain that explores it does. `n_fits` counts the fits that gave values and
-    `share_fits_ok` is the share of them that passed the convergence check.
+    `prior` maps a site to an array of draws from its prior, of any shape. A grid point t of `ts`
+    (by default `common.T_GRID`) within the run's BO rows pools the fits t-2 .. t+2 that exist,
+    their draws and the group's coordinates, because one fit keeps 16 draws. The columns are those
+    of `pooled_stats`, and `within_sd`, the median over fits and coordinates of the standard
+    deviation over one fit's draws: it is small for a chain that is stuck at a prior-like value per
+    coordinate, which pools to the prior just as a chain that explores it does. `n_fits` counts the
+    fits that gave values and `share_fits_ok` is the share of them that passed the convergence
+    check.
 
     The local scales `_a_sq` and `_kernel_inv_length_sq` are to be read only on groups that were not
     defined from the same draws, such as the true split. `model_active` and `model_inactive` threshold
@@ -130,7 +132,7 @@ def contraction_rows(
     log_prior = {site: np.log(prior[site]).ravel() for site in PRIOR_LOG_SD if site in prior}
     last = len(run.X) - 1
     rows = []
-    for t in common.T_GRID:
+    for t in common.T_GRID if ts is None else ts:
         if not run.n_init <= t <= last:
             continue
         pools: dict[tuple[str, str], list[np.ndarray]] = {}

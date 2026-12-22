@@ -45,6 +45,11 @@ def test_regret_rows(run):
     assert [r["z"] for r in rows] == pytest.approx([-1.0, -3.0, -8.0])
 
 
+def test_regret_rows_on_another_grid(run):
+    assert [(r["t"], r["z"]) for r in regret_rows(run, ts=(4, 7, 8))] == [
+        (4, pytest.approx(math.log10(0.6))), (7, pytest.approx(math.log10(0.2)))]
+
+
 def test_regret_rows_without_a_known_optimum(run):
     assert regret_rows(with_regret(run, {20: float("nan"), 30: float("nan")})) == []
 

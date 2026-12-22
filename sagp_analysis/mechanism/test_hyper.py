@@ -98,6 +98,12 @@ def test_pooling_window_truncates_at_ends(root, monkeypatch):
         ("aligned3", AA, 0, "kernel_ell")}
 
 
+def test_contraction_on_a_grid_of_the_caller(root):
+    run = common.load_run(root / "aligned3" / AA / "seed00")
+    rows = hyper.contraction_rows(run, {"all": np.ones(6, dtype=bool)}, PRIOR, ts=(2, 4))
+    assert [(r["t"], r["n_fits"]) for r in rows] == [(4, 4)]
+
+
 def test_contraction_pools_fits_draws_and_coordinates(copy, monkeypatch):
     # log ell is t on the active coordinates in all 16 draws, and +1 or -1 by turns on the others.
     monkeypatch.setattr(common, "T_GRID", (5,))
