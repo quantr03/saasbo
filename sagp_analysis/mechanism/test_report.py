@@ -217,6 +217,45 @@ def test_hp_k(tables):
         assert "share_fits_ok 0.00" in row["readout"] and "partial" in row["readout"]
 
 
+def write_kernel_dim(tables, value, n=100, Ds=(10, 20, 100, 1000)):
+    """`kernel_dim_by_D` with `value(cell, setting, D)` as the off-diagonal ratio at ell0 = 0.5, and rows of
+    another n, ell0, quantity and setting that must not be read."""
+    rows = [{"cell": cell, "D": D, "n": n, "setting": setting, "ell0": 0.5, "quantity": quantity,
+             "median": value(cell, setting, D), "low": 0, "high": 9, "n_reps": 10}
+            for cell in common.CELL_DIRS for setting in ("dense", "sparse") for D in Ds
+            for quantity in ("offdiag_sd_over_mean_diag",)]
+    others = [{**row, **change, "median": 8.888} for row in rows for change in (
+        {"n": 20}, {"ell0": 1.0}, {"quantity": "ratio"}, {"setting": "prior", "ell0": ""})]
+    common.write_csv(tables / "kernel_dim_by_D.csv", [*others, *rows])
+
+
+def test_hp_k_quotes_the_kernel_against_the_dimension_without_resting_on_it(tables):
+    values = {(AA, "sparse"): 0.34, (AA, "dense"): 0.5, ("product-lengthscale", "sparse"): 0.25,
+              ("product-lengthscale", "dense"): 0.07}
+    write_infogain(tables, 0.45)
+    before = judge(tables, "HP-K")
+    write_kernel_dim(tables, lambda cell, setting, D: values.get((cell, setting), 7.0) + D / 1e6)
+    row = judge(tables, "HP-K")
+    text = row["readout"]
+    assert "partial" not in text and "exploratory" in text and "8.888" not in text and "7.0" not in text
+    assert "ell0 = 0.5" in text and "n = 100" in text and "D = 10, 100, 1000" in text
+    assert "additive-amplitude sparse 0.340, 0.340, 0.341" in text
+    assert "additive-amplitude dense 0.500, 0.500, 0.501" in text
+    assert "product-lengthscale sparse 0.250, 0.250, 0.251" in text
+    assert "product-lengthscale dense 0.0700, 0.0701, 0.0710" in text
+    assert "share_fits_ok 0.00" in text and text.endswith("smallest n_seeds 10")
+    assert {k: v for k, v in row.items() if k != "readout"} == {
+        k: v for k, v in before.items() if k != "readout"}
+    write_infogain(tables, 0.95)  # the rule reads the stored runs alone
+    assert judge(tables, "HP-K")["verdict"] == "contradicted"
+
+
+def test_hp_k_names_the_dimensions_that_the_smoke_scope_lacks(tables):
+    write_infogain(tables, 0.45)
+    write_kernel_dim(tables, lambda cell, setting, D: 0.3, Ds=(10, 100))
+    assert "additive-amplitude sparse 0.300, 0.300, absent" in judge(tables, "HP-K")["readout"]
+
+
 @pytest.mark.parametrize("ratio, verdict", [(0.4, "supported"), (0.95, "contradicted")])
 def test_a_family_with_a_missing_iteration_does_not_count(tables, ratio, verdict):
     write_infogain(tables, ratio, short=common.FAMILIES[:2])
@@ -443,6 +482,23 @@ def test_the_report_holds_the_notes_and_checks_of_the_replay_tables(tables):
     assert "one draw of the optimizer's randomness" in text and "`figures/pool_provenance`" in text
     assert json.loads((out / "summary.json").read_text())["crosschecks"] == {
         "passed": 1, "failed": 1, "not_applicable": 0}
+
+
+def test_the_report_holds_the_notes_and_checks_of_the_kernel_dim_tables(tables):
+    out = tables.parent
+    write_kernel_dim(tables, lambda cell, setting, D: 0.3)
+    common.write_csv(tables / "crosschecks_kernel_dim.csv", [
+        {"check": "dense_collapse", "scope": "all", "value": 1, "expected": 1, "tolerance": 0, "passed": 0,
+         "note": ""}])
+    common.write_csv(tables / "notes_kernel_dim.csv", [
+        {"table": "kernel_dim_by_D", "note": "A note on dimensions."},
+        {"table": "crosschecks_kernel_dim", "note": "A note on checks."}])
+    assert report.main(["--out", str(out), "--repo", str(REPO)]) == 0
+    text = (out / "REPORT.md").read_text()
+    assert "- `tables/kernel_dim_by_D.csv`: A note on dimensions." in text and "## Other tables" not in text
+    assert "| dense_collapse |" in text and "`figures/kernel_dim_heatmap`" in text
+    assert "`figures/offdiag_vs_D`" in text and "prior draws" in text
+    assert json.loads((out / "summary.json").read_text())["crosschecks"]["failed"] == 1
 
 
 def test_an_output_without_tables_is_refused(tmp_path):

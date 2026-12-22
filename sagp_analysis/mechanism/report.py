@@ -2,9 +2,10 @@
 
     python report.py --out O --repo P
 
-reads `O/tables/`, which `tier_a.py merge` and, for Tier B, `acq_tables.py` write, and writes
-`O/verdicts.csv`, `O/REPORT.md` and `O/summary.json`. The analyses are exploratory and outside the
-preregistered questions SQ1 to SQ3; a verdict here alters no preregistered conclusion.
+reads `O/tables/`, which `tier_a.py merge`, for Tier B `acq_tables.py` and for Tier C1
+`kernel_dim.py merge` write, and writes `O/verdicts.csv`, `O/REPORT.md` and `O/summary.json`. The analyses
+are exploratory and outside the preregistered questions SQ1 to SQ3; a verdict here alters no preregistered
+conclusion.
 
 The rules, fixed before any table of the stored runs was made. All read the cell AA on the synthetic
 families. Unless a rule says otherwise, a family's number is the median over its seeds, at the last
@@ -22,7 +23,8 @@ SC: supported if the median log10 regret on aligned10 exceeds that on aligned3 b
     iteration of the grid (`infogain_by_t`, `ratio`), contradicted only if both fail. Descriptive.
 HP-K: supported if the information gain stays below 0.5 of its ceiling at every iteration of the grid,
     contradicted if it exceeds 0.9 at one of them (`infogain_by_t`, `ratio`). Partial, since it covers
-    D = 100 alone, until Tier C1 varies the dimension. Here and in SC, a family whose table lacks an
+    D = 100 alone. Where Tier C1 has varied the dimension offline (`kernel_dim_by_D`), the readout quotes
+    its numbers for AA and PL, which decide nothing. Here and in SC, a family whose table lacks an
     iteration of the grid counts neither for nor against.
 HP-S: supported if more than 0.5 of a run's fits are excluded, contradicted if fewer than 0.05 are
     (`sampler_per_fit`, `excluded`).
@@ -85,7 +87,7 @@ if str(HERE) not in sys.path:
 import common  # noqa: E402
 import sampler  # noqa: E402
 
-AA, PA = "additive-amplitude", "product-amplitude"
+AA, PA, PL = "additive-amplitude", "product-amplitude", "product-lengthscale"
 LAST = common.T_GRID[-1]
 NEEDED = 6  # of the 8 families
 COLUMNS = ("claim", "expectation", "readout", "value", "interval", "verdict", "table", "figure",
@@ -93,6 +95,7 @@ COLUMNS = ("claim", "expectation", "readout", "value", "interval", "verdict", "t
 NOTE = ("exploratory; interval is the range of the family medians, not an interval over seeds, which is in "
         "the per-family table of REPORT.md")
 POINTER = "r2d2_pointer.json"
+CROSSCHECKS = ("crosschecks", "crosschecks_acq", "crosschecks_kernel_dim")
 
 Read = Callable[[str], list[dict[str, str]]]
 
@@ -285,6 +288,23 @@ def grid_coverage(read: Read) -> str:
     return f"iterations found: all {needed}" if ratios else "iterations found: none"
 
 
+def kernel_dim_remark(read: Read) -> str:
+    """Tier C1's off-diagonal statistic of AA and PL against the dimension, which is no condition."""
+    medians = {(row["cell"], row["setting"], row["D"]): float(row["median"])
+               for row in _optional(read, "kernel_dim_by_D")
+               if (row["quantity"], row["ell0"], row["n"]) == ("offdiag_sd_over_mean_diag", "0.5", "100")}
+    if not medians:
+        return "partial: D = 100 only, until Tier C1"
+
+    def value(*key: str) -> str:
+        return f"{medians[key]:#.3g}" if key in medians else "absent"
+    parts = [f"{cell} {setting} {', '.join(value(cell, setting, D) for D in ('10', '100', '1000'))}"
+             for cell in (AA, PL) for setting in ("sparse", "dense")]
+    return ("the rule reads D = 100 only; Tier C1 (exploratory, offline, hyperparameters set and not fitted, "
+            "no condition), off-diagonal sd over mean diagonal at D = 10, 100, 1000 with ell0 = 0.5 and "
+            f"n = 100: {'; '.join(parts)}")
+
+
 def size_difference(read: Read) -> dict[str, Value]:
     return {"aligned10 minus aligned3": Value(float(row["difference"]),
                                               min(int(row["n_aligned3"]), int(row["n_aligned10"])))
@@ -380,8 +400,8 @@ CLAIMS = (
           "infogain_by_t", "infogain_ratio",
           (Readout(_RATIO, largest_infogain_ratio,
                    Condition("below", (0.5,)), Condition("above", (0.9,))),),
-          remark=lambda read: f"{grid_coverage(read)}; {fits_ok('infogain_by_t')(read)}; partial: "
-                              "D = 100 only, until Tier C1"),
+          remark=lambda read: f"{grid_coverage(read)}; {fits_ok('infogain_by_t')(read)}; "
+                              f"{kernel_dim_remark(read)}"),
     Claim("HP-S", "The sampler's counterpart of a collapsed fit, a chain that does not mix, remains "
                   "possible.",
           "sampler_per_fit", "sampler_by_iteration", (_EXCLUDED,)),
@@ -578,6 +598,17 @@ SECTIONS = (
             "optimizer's randomness, so statements about them are about the optimizer, and about the stored "
             "query only where the replay returned it (`reproduced`). The gradients at the stored query need "
             "no replay: they follow from the data and the draws."),
+    Section("Kernel and dimension (C1)", ("kernel_dim_by_D", "kernel_dim"),
+            ("kernel_dim_heatmap", "offdiag_vs_D"),
+            "Exploratory, computed offline and not from the stored runs. The hyperparameters are set (`dense`, "
+            "`sparse`) or prior draws (`prior`), never fitted, so nothing here says which setting the runs "
+            "were in. The unit is the repetition, an objective and its design. The gradient includes the "
+            "prior: that of `kernel_ell` keeps the part log(ell0) / 1.5^2 at any D, so a gradient that does "
+            "not vanish in an amplitude cell is no evidence that the data inform the lengthscale. "
+            "In `dense` and `sparse`, `product-amplitude` has a constant term that is not small against its "
+            "diagonal, so its matrix is not diagonal there for a reason other than the one HP-K names. Where D "
+            "exceeds n, the coordinates of a Sobol design are correlated, which keeps the additive kernels in "
+            "`dense` further from diagonal than independent points would."),
 )
 
 
@@ -601,8 +632,8 @@ def inventory_counts(rows: list[dict[str, str]]) -> dict[str, dict[str, int]]:
 
 
 def crosschecks(read: Read) -> list[dict[str, str]]:
-    """Those of the Tier A tables and those of the replay tables."""
-    return [*_optional(read, "crosschecks"), *_optional(read, "crosschecks_acq")]
+    """Those of the Tier A tables, of the replay tables and of the tables against the dimension."""
+    return [row for name in CROSSCHECKS for row in _optional(read, name)]
 
 
 def crosscheck_counts(rows: list[dict[str, str]]) -> dict[str, int]:
@@ -662,9 +693,9 @@ def section_text(section: Section, notes: dict[str, str]) -> str:
 
 def report_text(stamp: str, verdicts: list[dict], found: list, read: Read) -> str:
     notes = {row["table"]: row["note"]
-             for name in ("notes", "notes_acq") for row in _optional(read, name)}
+             for name in ("notes", "notes_acq", "notes_kernel_dim") for row in _optional(read, name)}
     named = {name for section in SECTIONS for name in section.tables}
-    named |= {"inventory", "crosschecks", "crosschecks_acq"}
+    named |= {"inventory", *CROSSCHECKS}
     others = [f"- `tables/{name}.csv`: {note}" for name, note in notes.items() if name not in named]
     return "\n".join([
         INTRO.format(stamp=stamp), VERDICTS.strip(), "",

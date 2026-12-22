@@ -10,7 +10,7 @@ that is, or lies in, a runs root (`common.guard_out`). The inputs are the copies
 
 ## Modules
 
-`kernel_dim.py`, `sobol_fits.py` and `ell_profile.py` are planned and do not exist yet.
+`sobol_fits.py` and `ell_profile.py` are planned and do not exist yet.
 
 | file | content |
 |---|---|
@@ -23,14 +23,14 @@ that is, or lies in, a runs root (`common.guard_out`). The inputs are the copies
 | `hyper.py`, `prior_draws.py` | hyperparameter trajectories, and the prior draws they are compared with |
 | `infogain.py` | information gain against its ceiling |
 | `tier_a.py` | the command line that runs the modules above over the stored runs and writes the tables |
-| `kernel_dim.py` | off-diagonal kernel values against the dimension |
+| `kernel_dim.py` | the kernel matrix and the hyperparameter gradient against the dimension, offline |
 | `sobol_fits.py`, `ell_profile.py` | fits on Sobol designs, and likelihood profiles |
 | `acq_tables.py` | tables from the acquisition replays of `experiments/acq_replay.py` |
 | `figures.py` | every figure, from the tables only |
 | `report.py` | `REPORT.md`, `verdicts.csv`, `summary.json` |
 
-Table code uses numpy, scipy and the standard library; `prior_draws.py` and `infogain.py` also load
-`sagp`, and with it jax and torch. Outputs go to `out/<STAMP>/`.
+Table code uses numpy, scipy and the standard library; `prior_draws.py`, `infogain.py` and
+`kernel_dim.py` also load `sagp`, and with it jax and torch. Outputs go to `out/<STAMP>/`.
 
 ## The Tier A tables
 
@@ -95,6 +95,28 @@ except those whose fit raised, and fails if one has no record. `--subset` leaves
 run of the replays. A record of another configuration
 than the run's stops the command.
 
+## The Tier C1 tables
+
+    python sagp_analysis/mechanism/kernel_dim.py rows  --out O --cell C [--smoke]
+    python sagp_analysis/mechanism/kernel_dim.py merge --out O
+
+compute how the kernel matrix and the gradient of the potential change as D grows from 10 to 1000. No
+stored run is read. `rows` takes one cell and writes `O/parts/kernel_dim__C.csv`; `--smoke` takes D = 10
+and 100, n = 20 and one repetition. `merge` writes to `O/tables/`, from the parts that exist:
+
+- `kernel_dim`, one row per setting of the hyperparameters: `dense`, `sparse` and `prior`. The docstring
+  of `kernel_dim.py` gives the values of every cell. They are set or drawn from the prior, never fitted.
+- `kernel_dim_by_D`, medians and intervals over the ten repetitions, each an objective and its design.
+  The claim HP-K quotes it, and its rule does not read it.
+- `crosschecks_kernel_dim` and `notes_kernel_dim`. The check of the prior draws against the stored fits
+  needs `O/tables/infogain_per_fit.csv`, so `O` is the output of the Tier A jobs.
+
+`tier_a.py merge` stops at a part whose name does not end in a family or Bencher task. To repeat it on an
+`O` that holds the parts of `kernel_dim.py`, move those out of `O/parts/` first.
+
+The gradient includes the prior. For the lengthscale of the amplitude cells that part does not depend on
+D, so their gradient does not vanish even where the data say nothing.
+
 ## Tests
 
 From the repository root, with the `saasbo` conda environment:
@@ -120,7 +142,8 @@ The tests read only the tree that `fixture.build` writes under pytest's temporar
 The jobs on Triton are `run_tierA.sbatch` (tables, by family and Bencher task), `run_infogain.sbatch`
 (information gain, by family) and `run_figures.sbatch` (merge, report and figures, after the other two).
 `run_acq_tables.sbatch` adds the Tier B tables to an existing stamp and repeats the report and the
-figures, after the replays of `slurm/mech_acq_replay.sbatch`.
+figures, after the replays of `slurm/mech_acq_replay.sbatch`. `run_kernel_dim.sbatch` (by cell) and, after
+it, `run_kernel_dim_figures.sbatch` do the same for the Tier C1 tables.
 The head of each script gives its smoke and full submission lines. `REPO` and `STAMP` are required, and
 `REPO` must not be the shared checkout. `out/.gitignore` keeps parts, logs and smoke runs out of git.
 

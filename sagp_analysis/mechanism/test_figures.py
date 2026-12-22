@@ -1,5 +1,5 @@
-"""Tests of `figures.py` on small hand-written tables with the columns `tier_a.py` and `acq_tables.py`
-write.
+"""Tests of `figures.py` on small hand-written tables with the columns `tier_a.py`, `acq_tables.py` and
+`kernel_dim.py` write.
 
 They need pandas and matplotlib, which the `saasbo` environment lacks, and are skipped there:
 
@@ -29,7 +29,8 @@ NAMES = ["boundary_by_iteration", "boundary_bencher", "inheritance", "otsd_ratio
          "sampler_by_iteration", "hyper_trajectories", "hyper_trajectories_bencher", "contraction",
          "regret_vs_size", "infogain_ratio"]
 REPLAY_NAMES = ["displacement_by_group", "pool_provenance", "lbfgs_iterations", "gradient_vs_relevance"]
-NAMES += REPLAY_NAMES
+KERNEL_DIM_NAMES = ["kernel_dim_heatmap", "offdiag_vs_D"]
+NAMES += REPLAY_NAMES + KERNEL_DIM_NAMES
 MODELS = (*CELLS, "dsp_map", "oracle_S")
 
 
@@ -39,6 +40,27 @@ def rows(scopes, methods, quantities, **grid):
               "n_seeds": 10} for f in scopes for m in methods for q in quantities]
     for column, values in grid.items():
         table = [{**row, column: value} for row in table for value in values]
+    return table
+
+
+def kernel_dim_rows():
+    """`kernel_dim_by_D`: the gradient is 10^-(k + 1) at the k-th D, and every other row says 9."""
+    table = []
+    for cell in common.CELL_DIRS:
+        site = "kernel_ell" if cell.endswith("amplitude") else "_kernel_inv_length_sq"
+        for k, D in enumerate((10, 100, 1000)):
+            for n in (20, 100):
+                for setting, ell0s in (("dense", (0.1, 0.5)), ("sparse", (0.1, 0.5)), ("prior", ("",))):
+                    for ell0 in ell0s:
+                        for quantity, value in ((f"grad_abs_mean__{site}", 10.0**-(k + 1)),
+                                                ("grad_abs_mean__noise", 9.0),
+                                                ("offdiag_sd_over_mean_diag", 0.3), ("ratio", 0.6)):
+                            shown = n == 100 and (not quantity.startswith("grad") or setting == "dense") \
+                                and not (quantity[0] in "or" and ell0 == 0.1)
+                            value = value if shown else 9.0
+                            table.append({"cell": cell, "D": D, "n": n, "setting": setting, "ell0": ell0,
+                                          "quantity": quantity, "median": value, "low": 0.9 * value,
+                                          "high": 1.1 * value, "n_reps": 10})
     return table
 
 
@@ -84,6 +106,7 @@ def out(tmp_path):
             {"family": f, "method": m, "seed": s, "t": t, "start_sobol": 0.2, "start_perturb_all": 0.2,
              "start_raasp": 0.6, "winner_kind": ("sobol", "raasp")[s]}
             for f in FAMILIES for m in MODELS for s in (0, 1) for t in TS],
+        "kernel_dim_by_D": kernel_dim_rows(),
     }
     for name, table in tables.items():
         common.write_csv(tmp_path / "tables" / f"{name}.csv", table)
@@ -266,3 +289,60 @@ def test_the_gradient_figure_shows_what_aq_act_reads_and_the_stored_query(out, a
     labels = [ax.get_ylabel() for ax in axes()[::2]]
     assert "starts" in labels[0] and "AQ-act" in labels[0]
     assert "stored query" in labels[1] and "AQ-act" not in labels[1]
+
+
+# --- the kernel against the dimension ---
+
+
+def test_the_heatmap_shows_the_dense_lengthscale_gradient_of_each_cell(out, axes):
+    # At D = 1000 and ell0 = 0.1 the product-lengthscale gradient is 0, and has no logarithm.
+    set_rows(out, "kernel_dim_by_D", lambda row: {**row, "median": 0.0} if (
+        row["cell"], row["D"], row["ell0"], row["quantity"]) == (
+        "product-lengthscale", 1000, 0.1, "grad_abs_mean___kernel_inv_length_sq") else row)
+    figures.kernel_dim_heatmap(out / "tables", out / "figures")
+    panels = axes()[:4]
+    assert [ax.get_title() for ax in panels] == list(common.CELL_DIRS)
+    for ax in panels:
+        [image] = ax.images
+        shown = image.get_array()
+        assert shown.shape == (2, 3)  # ell0 by D
+        rows = [[-1.0, -2.0, -3.0]] * 2
+        if ax.get_title() == "product-lengthscale":
+            assert bool(shown.mask[0, 2]) and shown.mask.sum() == 1
+            shown = shown.filled(-3.0)
+        assert figures.np.allclose(shown, rows)
+        assert [label.get_text() for label in ax.get_xticklabels()] == ["10", "100", "1000"]
+    assert [label.get_text() for label in panels[0].get_yticklabels()] == ["0.1", "0.5"]
+    assert len({image.get_clim() for ax in panels for image in ax.images}) == 1  # one color scale
+
+
+def test_offdiag_vs_D_reads_the_three_settings_at_n_100(out, axes):
+    figures.offdiag_vs_D(out / "tables", out / "figures")
+    assert len(axes()) == 6  # two quantities by three settings
+    for ax, expected in zip(axes(), [0.3] * 3 + [0.6] * 3):
+        assert ax.get_xscale() == "log" and len(ax.lines) == len(common.CELL_DIRS)
+        for line in ax.lines:
+            assert list(line.get_xdata()) == [10, 100, 1000] and set(line.get_ydata()) == {expected}
+
+
+def test_no_line_of_offdiag_vs_D_leaves_its_panel(out, axes):
+    # The panels of a row share the axis, and the largest values are not in the first one.
+    larger = {"dense": 1.0, "sparse": 1.5, "prior": 3.0}
+    set_rows(out, "kernel_dim_by_D", lambda row: {
+        **row, **{c: row[c] * larger[row["setting"]] for c in ("median", "low", "high")}}
+        if row["quantity"] == "offdiag_sd_over_mean_diag" else row)
+    figures.offdiag_vs_D(out / "tables", out / "figures")
+    for ax in axes():
+        low, high = ax.get_ylim()
+        assert low == 0 and all(low <= y <= high for line in ax.lines for y in line.get_ydata())
+
+
+def test_the_dimension_figures_are_skipped_without_their_rows(out, capsys):
+    set_rows(out, "kernel_dim_by_D", lambda row: row if row["n"] == 20 else None)  # as a smoke run
+    assert figures.main([str(out)]) == 0
+    printed = capsys.readouterr().out
+    for name in KERNEL_DIM_NAMES:
+        assert f"{name}: skipped, kernel_dim_by_D.csv has no rows at n = 100" in printed
+    (out / "tables" / "kernel_dim_by_D.csv").unlink()
+    with pytest.raises(figures.Skip, match="absent"):
+        figures.kernel_dim_heatmap(out / "tables", out / "figures")

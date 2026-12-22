@@ -3,7 +3,7 @@
 
     python figures.py <out>
 
-reads `<out>/tables/`, which `tier_a.py merge` and `acq_tables.py` write, and writes
+reads `<out>/tables/`, which `tier_a.py merge`, `acq_tables.py` and `kernel_dim.py merge` write, and writes
 `<out>/figures/<name>.png` and `.pdf`. It needs pandas and matplotlib, and no run and no model code. Each
 function of `FIGURES` draws one figure from the tables directory into the output directory. One whose
 table is absent or empty, or holds no row it could show, raises `Skip`. `main` prints a line for it, and
@@ -24,6 +24,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
 from matplotlib.patches import Patch  # noqa: E402
@@ -512,10 +513,96 @@ def gradient_vs_relevance(tables: Path, out: Path) -> None:
             *method_keys(table)], xlabel=None)
 
 
+# --- the kernel against the dimension ---
+
+
+def _dimension_rows(tables: Path, n: int = 100) -> pd.DataFrame:
+    path = Path(tables) / "kernel_dim_by_D.csv"
+    table = _read(path)
+    table = table[table.n == n]
+    if table.empty:
+        raise Skip(f"{path.name} has no rows at n = {n}")
+    return table
+
+
+def kernel_dim_heatmap(tables: Path, out: Path) -> None:
+    table = _dimension_rows(tables)
+    table = table[table.setting == "dense"]
+    grids = {}
+    for method in common.CELL_DIRS:
+        site = "kernel_ell" if method in AMPLITUDE else "_kernel_inv_length_sq"
+        rows = table[(table.cell == method) & (table.quantity == f"grad_abs_mean__{site}")]
+        if not rows.empty:
+            sizes = rows.pivot(index="ell0", columns="D", values="median")
+            grids[method] = np.log10(sizes.where(sizes > 0))
+    if not grids:
+        raise Skip("kernel_dim_by_D.csv has no gradient of a lengthscale")
+    floor = -12.0  # below it the tables count a component as 0
+    low = max(floor, min(np.nanmin(grid) for grid in grids.values()))
+    high = max(np.nanmax(grid) for grid in grids.values())
+    colors = plt.get_cmap("viridis").with_extremes(bad="#b0aea6")
+    fig, axes = plt.subplots(1, len(grids), sharey=True, squeeze=False, layout="constrained",
+                             figsize=(2.8 * len(grids) + 1.4, 4.6))
+    for ax, (method, grid) in zip(axes[0], grids.items()):
+        image = ax.imshow(np.ma.masked_invalid(grid), origin="lower", aspect="auto", cmap=colors, vmin=low,
+                          vmax=high)
+        ax.set_xticks(range(grid.shape[1]), [str(D) for D in grid.columns], rotation=90)
+        ax.set_yticks(range(grid.shape[0]), [str(ell0) for ell0 in grid.index])
+        ax.set_title(method)
+        ax.grid(visible=False)
+    axes[0, 0].set_ylabel("lengthscale of every coordinate, ell0")
+    fig.colorbar(image, ax=axes[0].tolist(), extend="min" if low == floor else "neither",
+                 label="log10 of the mean |gradient|")
+    finish(fig, axes, out, "kernel_dim_heatmap",
+           "Gradient of the potential in the log lengthscales, all D coordinates equally relevant, n = 100\n"
+           "hyperparameters set, not fitted; median over ten objectives; the lengthscale cells' gradient is in "
+           "the log local scale\n"
+           "The amplitude cells' includes the lengthscale prior's part, |log ell0| / 2.25 at any D: where only "
+           "that is left, the data say nothing",
+           [Patch(color="#b0aea6", label="0 after rounding")], xlabel="dimension D")
+
+
+def offdiag_vs_D(tables: Path, out: Path) -> None:
+    table = _dimension_rows(tables)
+    settings = {"dense": "dense, ell0 = 0.5: all D\ncoordinates relevant (AL = AA)",
+                "sparse": "sparse, ell0 = 0.5:\n5 coordinates relevant", "prior": "prior draws"}
+    table = table[(table.setting == "prior") | (table.setting.isin(tuple(settings)) & (table.ell0 == 0.5))]
+    labels = {"offdiag_sd_over_mean_diag": "off-diagonal sd\nover mean diagonal",
+              "ratio": "information gain\nover its ceiling"}
+    table = table[table.quantity.isin(tuple(labels))]
+    if table.empty:
+        raise Skip(f"kernel_dim_by_D.csv has no {' or '.join(labels)}")
+    fig, axes = plt.subplots(2, 3, sharex=True, sharey="row", squeeze=False, layout="constrained",
+                             figsize=(9.6, 5.8))
+    table = table.rename(columns={"cell": "method"})
+    for row, (quantity, label) in zip(axes, labels.items()):
+        row[0].set_ylabel(label)
+        for ax, setting in zip(row, settings):
+            rows = table[(table.quantity == quantity) & (table.setting == setting)]
+            for method in CELLS:
+                own = rows[rows.method == method].sort_values("D")
+                if not own.empty:
+                    ax.fill_between(own.D, own.low, own.high, color=COLOR[method], alpha=0.12, lw=0)
+                    ax.plot(own.D, own["median"], color=COLOR[method], marker=MARK[method], ms=4, lw=1.4)
+            ax.set_xscale("log")
+        row[0].set_ylim(bottom=0)  # shared, so only once the whole row is drawn
+    for ax, title in zip(axes[0], settings.values()):
+        ax.set_title(title)
+    finish(fig, axes, out, "offdiag_vs_D",
+           "How far the kernel matrix is from a diagonal one, against the dimension, n = 100\n"
+           "hyperparameters set or drawn from the prior, not fitted; a diagonal matrix has 0 in the upper row "
+           "and 1 in the lower\n"
+           "PA's small sd does not mean a diagonal matrix where the hyperparameters are set: its entries lie "
+           "around a constant above 0\n"
+           "lines: median over ten objectives; bands: 95 % bootstrap interval over them",
+           method_keys(table, CELLS), xlabel="dimension D")
+
+
 FIGURES: tuple[Callable[[Path, Path], None], ...] = (
     boundary_by_iteration, boundary_bencher, inheritance, otsd_ratio, otsd_bencher, sampler_by_iteration,
     hyper_trajectories, hyper_trajectories_bencher, contraction, regret_vs_size, infogain_ratio,
-    displacement_by_group, pool_provenance, lbfgs_iterations, gradient_vs_relevance)
+    displacement_by_group, pool_provenance, lbfgs_iterations, gradient_vs_relevance,
+    kernel_dim_heatmap, offdiag_vs_D)
 
 
 def main(argv: list[str] | None = None) -> int:
