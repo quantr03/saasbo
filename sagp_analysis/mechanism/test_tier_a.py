@@ -362,6 +362,60 @@ def test_a_damaged_run_is_left_out_of_every_part(root, tmp_path, parts, damage, 
     assert f"{DSP}/seed01" in check["note"]
 
 
+@pytest.mark.parametrize("method, t, damage", [
+    (DSP, None, drop_coords_rows),  # `infogain` needs no value of this file
+    (AA, 4, None),                  # t = 4 is not on the grid of `infogain`
+])
+def test_both_jobs_drop_the_same_damaged_run(root, tmp_path, method, t, damage):
+    root = shutil.copytree(root, tmp_path / "runs")
+    run_dir = root / "aligned3" / method / "seed01"
+    if damage is None:
+        path = run_dir / "samples" / f"t{t:03d}.npz"
+        path.write_bytes(path.read_bytes()[:200])
+    else:
+        damage(run_dir)
+    parts = tables(root, tmp_path / "out", "aligned3")
+    tier_a.run_infogain(root, tmp_path / "out", "aligned3", grid=GRID)
+
+    other = DSP if method == AA else AA
+    fits = read(parts / "infogain_per_fit__aligned3.csv")
+    assert set(pick(fits, "seed", method=method)) == {"0"}
+    assert set(pick(fits, "seed", method=other)) == {"0", "1"}
+    gain = read(parts / "infogain_by_t__aligned3.csv")
+    assert set(pick(gain, "n_seeds", method=method)) == {"1"}
+    if method == DSP:  # no fit of AA passed
+        okfits = read(parts / "infogain_by_t_okfits__aligned3.csv")
+        assert set(pick(okfits, "n_seeds", method=method)) == {"1"}
+    failed = [[r for r in read(parts / f"crosschecks__aligned3{job}.csv") if r["check"] == "runs_failed"]
+              for job in ("", "__infogain")]
+    assert failed[0] == failed[1]  # the note, with the run and the reason, included
+    ((row,), _) = failed
+    assert (row["value"], row["passed"]) == ("1", "0") and f"{method}/seed01" in row["note"]
+
+
+def test_a_garbled_native_median_drops_the_run_and_the_checks_are_written(root, tmp_path):
+    root = shutil.copytree(root, tmp_path / "runs")
+    path = root / "aligned3" / AA / "seed00" / "coords.csv"
+    rows = read(path)
+    (cell,) = [r for r in rows if (r["t"], r["i"]) == ("5", "2")]
+    cell["native_median"] = "0.0\x000l"
+    common.write_csv(path, rows)
+    checks = read(tables(root, tmp_path / "out", "aligned3") / "crosschecks__aligned3.csv")
+    assert pick(checks, "scope", check="native_median_matches_coords") == [f"aligned3/{AA}/seed01/t5"]
+    assert pick(checks, "value", check="runs_failed") == ["1"]
+
+
+def test_draws_of_the_wrong_width_drop_the_run(root, tmp_path):
+    root = shutil.copytree(root, tmp_path / "runs")
+    path = root / "aligned3" / AA / "seed00" / "samples" / "t005.npz"
+    with np.load(path) as data:
+        arrays = {k: data[k] for k in data.files}
+    np.savez(path, **{**arrays, "a_sq": arrays["a_sq"][:, :2]})  # |S| columns, as only oracle_S has
+    checks = read(tables(root, tmp_path / "out", "aligned3") / "crosschecks__aligned3.csv")
+    (note,) = pick(checks, "note", check="runs_failed")
+    assert f"{AA}/seed00" in note and "a_sq has 2 columns at t = 5" in note
+
+
 def test_a_damaged_dsp_map_run_does_not_enter_the_dominant_split(bench, tmp_path):
     bench = shutil.copytree(bench, tmp_path / "runs")
     truncate_sample(bench / "rover" / DSP / "seed02")

@@ -47,7 +47,7 @@ Table code uses numpy, scipy and the standard library; `prior_draws.py` and `inf
 - `--smoke` takes seed 0 of `additive-amplitude`, `sobol` and `dsp_map`, and for `infogain` of
   `additive-amplitude` and `product-amplitude` at t = 20, 100 and 199. `--repo` is the repository root.
 
-`tables/notes.csv` says what each table holds and how far it can be read (`NOTES` in `tier_a.py`). Four
+`tables/notes.csv` says what each table holds and how far it can be read (`NOTES` in `tier_a.py`). Five
 points matter throughout:
 
 - The dominant/secondary split of a Bencher task is defined from where the best points of `dsp_map` sit
@@ -59,11 +59,13 @@ points matter throughout:
 - `contraction_by_t_okfits` and `infogain_by_t_okfits` repeat those tables on the fits that passed the
   convergence check. On the synthetic families the amplitude cells pass in none of their fits, so
   they have no rows there.
-- A table that would have no rows is not written. A run that is absent, unfinished or damaged is left
-  out, and `inventory` gives the reason; so does the row of a cell's run whose prior settings differ
-  from those of `prior_draws.py`, which is left out of the contraction only. A run whose draws or
-  `coords.csv` turn out damaged while its rows are computed is left out of every table as well, and is
-  counted by the check `runs_failed`.
+- A table that would have no rows is not written. A run that is absent or unfinished, or of which any
+  file that a job reads is damaged, is left out of all of that job's tables. `tables` and `infogain`
+  first read the same files of a run in full, every sample file and `coords.csv` included, so both leave
+  out the same runs. `inventory` gives the reason, and the check `runs_failed`, one row per job, counts
+  those whose damage shows only after the first checks on loading.
+- A cell's run whose prior settings differ from those of `prior_draws.py` is left out of the contraction
+  only, and its row in `inventory` says so.
 
 A cross-check never stops a job. In `crosschecks`, `passed` is 1, 0, or empty where the check does not
 apply, for example because the merge does not cover all families.

@@ -9,9 +9,11 @@
 adds what needs all families. The analyses are exploratory, outside the preregistered SQ1 to SQ3.
 `NOTES` says what each table holds and how far it can be read, and `merge` writes it beside the tables.
 
-The runs are only read, and an `--out` inside them is refused. A run that is absent, unfinished or
-damaged is left out of every table, `inventory` says why, and the job goes on; the check `runs_failed`
-counts those whose damage shows only when their draws are read. A table without rows has no file.
+The runs are only read, and an `--out` inside them is refused. A run that is absent or unfinished, or
+of which any file that a job reads is damaged, is left out of all of that job's tables, and the job goes
+on. `tables` and `infogain` first read the same files of a run in full (`read_files`), so both leave out
+the same runs. `inventory` says why; the check `runs_failed` counts those whose damage shows only after
+`common.load_run` has accepted them. A table without rows has no file.
 Draw-based tables describe the draws the BO loop used, many of whose fits failed the convergence check,
 and carry `share_fits_ok`. The unit is a seed: a run gives one number per cell, and the intervals are
 bootstraps over seeds.
@@ -312,6 +314,30 @@ def run_rows(case: Case, prior: dict[str, np.ndarray] | None, grid: Grid) -> dic
     }
 
 
+def read_files(run: common.Run) -> None:
+    """Read all that `tables` takes from the run's files after `common.load_run`, or raise.
+
+    That is the sampler's columns, every sample file and every row of `coords.csv`, whether or not the
+    calling job uses them. Both `tables` and `infogain` call this before they compute anything from a
+    run, so that a damaged file leaves the run out of both.
+    """
+    if run.method in common.CELL_DIRS:
+        sampler.sampler_rows(run)
+    width = len(run.S) if run.method == "oracle_S" else run.D
+    for t in range(run.n_init, len(run.X)):
+        draws = common.load_draws(run, t)
+        if draws is None:
+            continue
+        common.native_site(draws)
+        for site in hyper.VECTOR_SITES:
+            if site in draws and draws[site].shape[1:] != (width,):
+                raise ValueError(f"{site} has {draws[site].shape[-1]} columns at t = {t}, not {width}")
+    model_groups(run)
+    coords = run.dir / "coords.csv"
+    for row in _read_table(coords) if coords.exists() else []:
+        float(row["native_median"])
+
+
 def _failure(run: common.Run, error: Exception) -> str:
     traceback.print_exc()
     return f"{type(error).__name__}: {error} ({run.dir})"
@@ -329,6 +355,7 @@ def compute_runs(
     cases, rows, failed = [], defaultdict(list), {}
     for run in runs:
         try:
+            read_files(run)
             case = make_case(run)
             own = run_rows(case, priors.get(run.dir), grid)
         except Exception as error:
@@ -471,7 +498,10 @@ def shared_design_check(rows: list[dict], scope: str, grid: Grid) -> dict:
 
 
 def native_median_checks(cases: list[Case], scope: str, grid: Grid) -> list[dict]:
-    """The median of the stored draws is the `native_median` the loop logged, for up to three runs."""
+    """The median of the stored draws is the `native_median` the loop logged, for up to three runs.
+
+    `read_files` has read both files of every run in `cases`, so nothing here raises.
+    """
     check, t, tolerance = "native_median_matches_coords", grid.check_t, 1e-9
     cells = [case.run for case in cases if case.run.method in common.CELL_DIRS]
     table = []
@@ -632,6 +662,7 @@ def run_infogain(
     for run in runs:
         own = []
         try:
+            read_files(run)
             for t in ts:
                 try:
                     own += infogain.fit_rows(infogain.infogain_rows(run, ts=(t,)))
