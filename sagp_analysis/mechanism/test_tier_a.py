@@ -450,6 +450,28 @@ def test_infogain_leaves_out_a_damaged_run(root, tmp_path):
     assert (check["value"], check["passed"]) == ("1", "0") and "BadZipFile" in check["note"]
 
 
+@pytest.mark.parametrize("command", ["tables", "infogain"])
+def test_a_job_without_a_single_usable_run_fails(root, tmp_path, command):
+    def code(runs, out):
+        return tier_a.main([command, "--runs", str(runs), "--out", str(out), "--repo", str(REPO),
+                            "--family", "aligned3"], labels=labels, grid=GRID)
+
+    root = shutil.copytree(root, tmp_path / "runs")
+    runs = sorted((root / "aligned3").glob("*/seed*"))
+    for run_dir in runs[1:]:  # refused on loading
+        (run_dir / "checkpoint.npz").write_bytes(b"")
+    assert runs[0].parent.name == AA and code(root, tmp_path / "one") == 0
+    truncate_sample(runs[0])  # accepted on loading, and damaged all the same
+    assert code(root, tmp_path / "none") == 1
+    # What the job knows is written before it fails.
+    name = "crosschecks__aligned3" + ("" if command == "tables" else "__infogain")
+    assert pick(read(tmp_path / "none" / "parts" / f"{name}.csv"), "value", check="runs_failed") == ["1"]
+    if command == "tables":
+        inventory = read(tmp_path / "none" / "parts" / "inventory__aligned3.csv")
+        assert set(pick(inventory, "complete")) == {"0"}
+    assert code(tmp_path / "empty", tmp_path / "nothing") == 1  # a root without any run
+
+
 # --- refused runs, smoke ---
 
 

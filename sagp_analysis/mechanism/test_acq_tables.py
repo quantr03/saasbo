@@ -238,7 +238,7 @@ def test_per_replay_columns(tables):
     expected = {"nit_mean": 60.0, "nit_max": 200, "winner_kind": "perturb_all", "start_sobol": 0.0,
                 "start_perturb_all": 0.4, "start_raasp": 0.6, "reproduced": 0, "reproduced_any": 0,
                 "n_pools": 2, "acq_value_diff": 0.0, "wall_s": 12.5, "device": "cpu",
-                "source_device": "cpu", "share_fits_ok": 0.0}
+                "source_device": "cpu", "code_commit": "abc", "share_fits_ok": 0.0}
     for column, value in expected.items():
         assert row[column] == value if isinstance(value, str) else float(row[column]) == value, column
 

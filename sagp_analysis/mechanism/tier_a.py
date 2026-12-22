@@ -13,7 +13,8 @@ The runs are only read, and an `--out` inside them is refused. A run that is abs
 of which any file that a job reads is damaged, is left out of all of that job's tables, and the job goes
 on. `tables` and `infogain` first read the same files of a run in full (`read_files`), so both leave out
 the same runs. `inventory` says why; the check `runs_failed` counts those whose damage shows only after
-`common.load_run` has accepted them. A table without rows has no file.
+`common.load_run` has accepted them. A table without rows has no file. A job that could use no run of its
+scope writes what it knows and exits 1, so that no job that depends on it goes on with nothing.
 Draw-based tables describe the draws the BO loop used, many of whose fits failed the convergence check,
 and carry `share_fits_ok`. The unit is a seed: a run gives one number per cell, and the intervals are
 bootstraps over seeds.
@@ -570,10 +571,11 @@ def lead_checks(per_run: list[dict], scope: str) -> list[dict]:
 def run_tables(
     root: Path, out: Path, repo: Path, scope: str, *, smoke: bool = False,
     labels: Labels = common.labels_for, grid: Grid = Grid(),
-) -> None:
+) -> int:
     """Every table but the information gain for `scope`, a synthetic family or a Bencher task.
 
     `labels(run, repo)` gives the maximizer and the interaction pairs of a synthetic run's objective.
+    Returns the number of runs the tables rest on.
     """
     common.guard_out(out, root)
     bench = scope in common.BENCH_TASKS
@@ -630,6 +632,7 @@ def run_tables(
     if scope in LEAD_FAMILIES:
         checks += lead_checks(per_run, scope)
     write("crosschecks", checks)
+    return len(cases)
 
 
 def kernel_diag_check(run: common.Run | None, scope: str, t: int) -> dict:
@@ -652,11 +655,12 @@ def kernel_diag_check(run: common.Run | None, scope: str, t: int) -> dict:
 
 def run_infogain(
     root: Path, out: Path, family: str, *, smoke: bool = False, grid: Grid = Grid()
-) -> None:
+) -> int:
     """The information gain of the fits of a synthetic family's six model methods.
 
     A fit whose matrix is indefinite to rounding is left out, and so is a run that raises anything
-    else, for one because a sample file is damaged; two cross-checks name them.
+    else, for one because a sample file is damaged; two cross-checks name them. Returns the number of runs
+    that were read.
     """
     common.guard_out(out, root)
     import infogain  # loads jax and torch
@@ -697,6 +701,7 @@ def run_infogain(
         failed_check(failed, family), kernel_diag_check(first, family, grid.check_t),
         _check("infogain_linalg_failures", family, len(indefinite), 0, 0, not indefinite,
                " ".join(indefinite))])
+    return len(runs) - len(failed)
 
 
 # --- merge ---
@@ -852,14 +857,17 @@ def main(
             scope.add_argument("--bench-task", choices=common.BENCH_TASKS, dest="scope")
     args = parser.parse_args(argv)
 
-    if args.command == "tables":
-        run_tables(args.runs, args.out, args.repo, args.scope, smoke=args.smoke, labels=labels,
-                   grid=grid)
-    elif args.command == "infogain":
-        run_infogain(args.runs, args.out, args.scope, smoke=args.smoke, grid=grid)
-    else:
+    if args.command == "merge":
         run_merge(args.out, args.repo, runs=args.runs)
-    return 0
+        return 0
+    if args.command == "tables":
+        n_used = run_tables(args.runs, args.out, args.repo, args.scope, smoke=args.smoke, labels=labels,
+                            grid=grid)
+    else:
+        n_used = run_infogain(args.runs, args.out, args.scope, smoke=args.smoke, grid=grid)
+    if not n_used:
+        print(f"{args.scope}: no run under {args.runs} could be used", file=sys.stderr)
+    return int(n_used == 0)
 
 
 if __name__ == "__main__":

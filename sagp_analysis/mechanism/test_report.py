@@ -304,7 +304,7 @@ def test_ud_samp_states_the_chance_level_and_the_fits_without_a_finite_r_hat(tab
     assert row["verdict"] == "supported"
     assert "100 of the 203 monitored statistics are lengthscales" in row["readout"]
     assert "0.49" in row["readout"]
-    assert ("of AA's 160 fits a share of 0.050 has no finite R-hat in any group, which lowers this share, and "
+    assert ("of AA's 160 fits a share of 0.050 has no finite R-hat in any group, which lowers the first share, and "
             "0.100 lacks one in some group") in row["readout"]
 
 

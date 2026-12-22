@@ -81,6 +81,8 @@ _ROLES = ("active is the roughest of the coordinates with the largest ground-tru
           "lengthscale, then the first index. The data determine it best, so it shows the most favourable case "
           "for identifying a lengthscale, and not a typical active coordinate. inactive is the first coordinate "
           "outside S. true_ell and true_share, where given, are the objective's own, and empty for inactive.")
+_GRIDS = ("The grid covers lengthscales of 0.05 to 20 in the amplitude cells and of 0.1 to 100 in the lengthscale "
+          "cells, so a range over it compares the roles within a cell, not one cell with another.")
 NOTES = {
     "lengthscale_vs_n": "Exploratory. The draws of a lengthscale or local scale against its prior, on the log "
                         f"scale, by the size n of the design. {_DRAWS} contraction, ks and shift pool the "
@@ -92,12 +94,12 @@ NOTES = {
                         "contrast between the groups, not the level.",
     "profile": "Exploratory. Data fit, complexity penalty and log prior along one coordinate's lengthscale "
                "parameter (kernel_ell, or kernel_inv_length_sq in the lengthscale cells), all else fixed at the "
-               f"fit's kept draw of largest log joint density. {_DRAWS} {_ROLES}",
+               f"fit's kept draw of largest log joint density. {_GRIDS} {_DRAWS} {_ROLES}",
     "profile_flatness": "Exploratory. The range over the grid of data_fit + penalty and of log_prior, one row "
                         "per profile of the table profile. own_* are the parameter's value in the profiled draw "
-                        f"and the three parts there. {_DRAWS} {_ROLES}",
-    "profile_flatness_summary": f"Exploratory. The two ranges of profile_flatness over the seeds. {_DRAWS} "
-                                f"{_ROLES}",
+                        f"and the three parts there. {_GRIDS} {_DRAWS} {_ROLES}",
+    "profile_flatness_summary": f"Exploratory. The two ranges of profile_flatness over the seeds. {_GRIDS} "
+                                f"{_DRAWS} {_ROLES}",
     "crosschecks_sobol_fits": "Checks of the exploratory fits on Sobol designs; passed is empty where a check "
                               "does not apply.",
 }
@@ -268,7 +270,8 @@ def crosscheck_rows(fits: list[dict[str, str]], stored: list[dict[str, str]], su
     """The count of fits, and per family and cell the share excluded at n = 200 against the stored runs' at
     t = 199. `fits` holds rows of `fits.csv` and `stored` those of Tier A's `sampler_per_fit`.
 
-    A fit that raised is not found, and counts as excluded, which is the status the BO loop gives it."""
+    A fit that raised is not found, and counts as excluded, the status the BO loop gives a fit that raised
+    twice."""
     raised = [f"{row['family']}/{row['cell']}/seed{int(row['seed']):02d} n={row['n']}" for row in fits
               if row["status"] == sobol_fits.ERROR]
     n_found = len(fits) - len(raised)

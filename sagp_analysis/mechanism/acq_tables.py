@@ -69,7 +69,7 @@ SCALARS = ("spearman_grad_relevance", "nit_mean", *(f"winner_{kind}" for kind in
            *(f"start_{kind}" for kind in KINDS), "reproduced", "reproduced_any", "share_fits_ok")
 PER_REPLAY = ("family", "method", "seed", "t", "spearman_grad_relevance", "nit_mean", "nit_max",
               "winner_kind", *(f"start_{kind}" for kind in KINDS), "reproduced", "reproduced_any",
-              "n_pools", "acq_value_diff", "wall_s", "device", "source_device", "share_fits_ok")
+              "n_pools", "acq_value_diff", "wall_s", "device", "source_device", "code_commit", "share_fits_ok")
 BY = ("family", "method", "t", "group")
 NO_DIRECTORY = "no replay directory"
 
@@ -81,7 +81,8 @@ _ORACLE = ("The model of oracle_S has only the active coordinates, so off them i
            "relevance are 0 and its rank correlation is high by construction.")
 NOTES = {
     "acq_per_replay": f"Exploratory. One row per replayed iteration. {_REPLAY} reproduced_any says that "
-                      f"some restart ended at the stored query, not that it was the one returned. {_ORACLE}",
+                      f"some restart ended at the stored query, not that it was the one returned. {_ORACLE} "
+                      "code_commit is that of the replay, and may differ between rows if the array was resumed.",
     "acq_by_group": "Exploratory. What the acquisition optimizer did per coordinate group; at t = all, the "
                     f"mean over a run's replayed iterations. {_REPLAY} {_GRADIENT} {_ORACLE} The rows of "
                     "model_active and model_inactive depend on the same draws, through p_active.",
@@ -165,6 +166,7 @@ def replay_scalars(
         "reproduced": int(arrays["reproduced"]), "reproduced_any": int(reproduced_any(arrays)),
         "n_pools": int(arrays["n_pools"]), "acq_value_diff": float(row["acq_value_diff"]),
         "wall_s": float(row["wall_s"]), "device": row["device"], "source_device": row["source_device"],
+        "code_commit": row["code_commit"],
     }
 
 

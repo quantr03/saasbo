@@ -33,7 +33,7 @@ _QUANTITIES = ("ig", "ceiling", "ratio", "offdiag_sd_over_mean_diag", "noise")
 
 
 def _cell_key(method: str) -> CellKey:
-    """The kernel of a method directory; the two MAP references have the lengthscale cells' ARD one."""
+    """The kernel of a method directory; the two MAP references have that of the product-lengthscale cell."""
     if method in ("dsp_map", "oracle_S"):
         return ("product", "lengthscale")
     return tuple(method.split("-"))

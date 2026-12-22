@@ -8,7 +8,8 @@ write, and writes `<out>/figures/<name>.png` and `.pdf`. It needs pandas and mat
 function of `FIGURES` draws one figure from the tables directory into the output directory. One whose
 table is absent or empty, or holds no row it could show, raises `Skip`. `main` prints a line for it, and
 one with "FAILED" for any other error in a figure, goes on to the next and still exits 0, so its output
-has to be read.
+has to be read. The files of an earlier call are removed first, so a figure that is there was drawn from the
+tables beside it.
 
 The colors, markers, labels and rcParams are those of
 `sagp_analysis/narrative/2026-10-05-1053/figures.py`, so a method keeps its color across the thesis.
@@ -686,6 +687,8 @@ def main(argv: list[str] | None = None) -> int:
     out = Path(argv[0])
     with plt.rc_context(STYLE):
         for figure in FIGURES:
+            for suffix in ("png", "pdf"):
+                (out / "figures" / f"{figure.__name__}.{suffix}").unlink(missing_ok=True)
             try:
                 figure(out / "tables", out / "figures")
                 print(f"{figure.__name__}: drawn", flush=True)

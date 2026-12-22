@@ -231,6 +231,18 @@ def test_a_table_without_the_ratio_skips_its_figure(out, capsys):
     assert "infogain_ratio: skipped, infogain_by_t.csv has no ratio" in capsys.readouterr().out
 
 
+def test_a_figure_that_is_not_drawn_leaves_no_earlier_file(out):
+    assert figures.main([str(out)]) == 0
+    other = out / "figures" / "by_hand.png"
+    other.write_text("kept")
+    (out / "tables" / "infogain_by_t.csv").unlink()  # skipped
+    common.write_csv(out / "tables" / "otsd_by_t.csv", [{"family": "aligned3", "method": "sobol"}])  # fails
+    assert figures.main([str(out)]) == 0
+    gone = {"infogain_ratio", "otsd_ratio", "otsd_bencher"}
+    assert drawn(out) == sorted(["by_hand.png", *(f"{name}.{suffix}" for name in set(NAMES) - gone
+                                                  for suffix in ("png", "pdf"))])
+
+
 def test_an_error_in_one_figure_does_not_stop_the_others(out, capsys):
     # A table without a column the figure needs: no known form of the driver's output.
     common.write_csv(out / "tables" / "otsd_by_t.csv", [{"family": "aligned3", "method": "sobol"}])

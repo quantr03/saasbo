@@ -4,9 +4,12 @@ Analyses of the stored BO runs that ask whether the mechanisms described in Sect
 show up in them. They are exploratory: none belongs to the preregistered questions SQ1 to SQ3. The plan
 is `docs/superpowers/plans/2026-12-22-mechanism-analyses.md`.
 
-**The run directories are read-only.** Every command takes `--runs` and `--out` and refuses an `--out`
-that is, or lies in, a runs root (`common.guard_out`). The inputs are the copies on Triton; the laptop's
-`runs/` is not read.
+**The run directories are read-only.** `tier_a.py`, `acq_tables.py` and `experiments/acq_replay.py` read
+them: they take `--runs` and refuse an `--out` that is, or lies in, that root. The other commands take no
+`--runs` and read no stored run. Of these, `ell_profile.py` refuses an `--out` inside its `--fits`,
+`sobol_fits.py` refuses a directory that holds a stored run, and `kernel_dim.py`, `report.py` and
+`figures.py` check nothing and write where they are told. The Slurm scripts refuse an `OUT` inside a
+checkout that holds runs. The inputs are the copies on Triton; the laptop's `runs/` is not read.
 
 ## Modules
 
@@ -66,8 +69,9 @@ points matter throughout:
 - A cell's run whose prior settings differ from those of `prior_draws.py` is left out of the contraction
   only, and its row in `inventory` says so.
 
-A cross-check never stops a job. In `crosschecks`, `passed` is 1, 0, or empty where the check does not
-apply, for example because the merge does not cover all families.
+A cross-check never stops a job, but `tables` and `infogain` exit 1 if they could use no run at all. In
+`crosschecks`, `passed` is 1, 0, or empty where the check does not apply, for example because the merge does
+not cover all families.
 
 ## The Tier B tables
 
@@ -76,7 +80,7 @@ apply, for example because the merge does not cover all families.
 reads the records that `experiments/acq_replay.py` wrote under `R`, and the replayed runs under `RUNS`
 for their coordinate groups and relevance. `O` may lie in neither. It adds to `O/tables/`:
 
-- `acq_per_replay`, one row per replayed iteration.
+- `acq_per_replay`, one row per replayed iteration, with the commit that replayed it.
 - `acq_by_group`, what the optimizer did per coordinate group: how far and how often it moved a
   coordinate, how often onto a bound, and the size of the gradient. The docstring of `acq_tables.py`
   defines every quantity. Rows with `t = all` hold a run's mean over its replayed iterations, and the
@@ -144,6 +148,7 @@ From the repository root, with the `saasbo` conda environment:
     python -m pytest -q sagp_analysis/mechanism -p no:cacheprovider
 
 The tests read only the tree that `fixture.build` writes under pytest's temporary directory.
+`test_scripts.py` runs the Slurm scripts there with every program stubbed, and submits nothing.
 `sagp_analysis/` is not a package, so each test file puts the repository root and this directory on
 `sys.path`.
 
@@ -158,7 +163,7 @@ The tests read only the tree that `fixture.build` writes under pytest's temporar
   `O/summary.json`. Its docstring states every rule. They were fixed before the tables of the stored runs
   were made, with one exception that the docstring names, the comparator of AQ-act.
 - `figures.py` writes `O/figures/<name>.png` and `.pdf`. A figure whose table is absent is skipped with a
-  printed line.
+  printed line, and the files an earlier call left of it are removed.
 
 The jobs on Triton are `run_tierA.sbatch` (tables, by family and Bencher task), `run_infogain.sbatch`
 (information gain, by family) and `run_figures.sbatch` (merge, report and figures, after the other two).
@@ -166,6 +171,7 @@ The jobs on Triton are `run_tierA.sbatch` (tables, by family and Bencher task), 
 figures, after the replays of `slurm/mech_acq_replay.sbatch`. `run_kernel_dim.sbatch` (by cell) and, after
 it, `run_kernel_dim_figures.sbatch` do the same for the Tier C1 tables, and `slurm/mech_sobol_fits.sbatch`
 (GPU, by family and cell) and, after it, `run_profile.sbatch` for the Tier C2 tables.
+Chain the jobs that write into one stamp: each of the table jobs rewrites the report and all figures.
 The head of each script gives its smoke and full submission lines. `REPO` and `STAMP` are required, and
 `REPO` must not be the shared checkout. `out/.gitignore` keeps parts, logs and smoke runs out of git.
 

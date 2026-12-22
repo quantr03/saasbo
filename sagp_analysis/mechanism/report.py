@@ -279,7 +279,7 @@ def worst_group_remark(read: Read) -> str:
     finite = [[math.isfinite(float(row[f"r_hat_max_{group}"])) for group in sampler.GROUPS]
               for row in read("sampler_per_fit") if row["family"] in common.FAMILIES and row["method"] == AA]
     lacking = (f"of AA's {len(finite)} fits a share of {np.mean([not any(fit) for fit in finite]):.3f} has no "
-               f"finite R-hat in any group, which lowers this share, and "
+               f"finite R-hat in any group, which lowers the first share, and "
                f"{np.mean([not all(fit) for fit in finite]):.3f} lacks one in some group; " if finite else "")
     return ("100 of the 203 monitored statistics are lengthscales, so if all mixed equally badly the first "
             f"share would be about 0.49; {lacking}this locates the group that mixes worst and does not show that "
@@ -650,10 +650,10 @@ was called supported wherever its pointer existed.
 
 The rules read the cell AA (`additive-amplitude`) on the synthetic families, and need at least 6 of the 8.
 `value` is the median of the families' medians over seeds and `interval` the range of those medians, one
-entry per part of the readout, or "none" for a single number; the intervals over seeds are in the table per family below. The rules do not ask
-for a number of seeds, so each readout ends with the smallest one it used. That every fit of AA is
-excluded (HP-S, and one of the two conditions of UD-samp), and that inactive coordinates sit at the
-bounds in some runs (BD-inact), was known when the rules were written.
+entry per part of the readout, or "none" for a single number; the intervals over seeds are in the table per
+family below. The rules do not ask for a number of seeds, so each readout ends with the smallest one it
+used. That every fit of AA is excluded (HP-S, and one of the two conditions of UD-samp), and that inactive
+coordinates sit at the bounds in some runs (BD-inact), was known when the rules were written.
 """
 PER_FAMILY = """
 ### The numbers per family

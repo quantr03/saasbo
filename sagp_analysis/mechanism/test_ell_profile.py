@@ -310,6 +310,15 @@ def test_crosschecks(ell_profile):
     assert all("sampler_per_fit.csv" in row["note"] for row in absent)
 
 
+def test_the_notes_of_the_profiles_say_that_the_grids_differ_by_cell(ell_profile):
+    for name in ("profile", "profile_flatness", "profile_flatness_summary"):
+        assert ("lengthscales of 0.05 to 20 in the amplitude cells and of 0.1 to 100 in the lengthscale cells"
+                in ell_profile.NOTES[name])
+    rho = ell_profile.GRIDS["lengthscale"]
+    assert (rho[[-1, 0]] ** -0.5).tolist() == pytest.approx([0.1, 100.0])
+    assert ell_profile.GRIDS["amplitude"][[0, -1]].tolist() == pytest.approx([0.05, 20.0])
+
+
 def test_a_fit_that_raised_is_missing_and_counts_as_excluded(ell_profile):
     # The stored runs give a fit that raised the status `excluded`.
     fits = fits_table(ell_profile, 6)
