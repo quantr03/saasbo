@@ -177,13 +177,18 @@ def offdiag_stats(K: np.ndarray, noise: float) -> dict[str, float]:
     return stats
 
 
+def cell_model(cell_key: CellKey, X: np.ndarray, z: np.ndarray) -> tuple[Callable[[], None], list[str]]:
+    """The NumPyro model that NUTS samples for the cell on X (n, D) and z (n,), and its sampled sites."""
+    cell = CELLS[cell_key]
+    model = CellGP(torch.as_tensor(X), torch.as_tensor(z)[:, None], cell=cell).pyro_model.sample
+    return model, [site for site in cell.sites if site not in _DETERMINISTIC]
+
+
 def _grads_at(
     cell_key: CellKey, X: np.ndarray, z: np.ndarray
 ) -> Callable[[dict[str, np.ndarray]], tuple[dict[str, np.ndarray], dict[str, np.ndarray]]]:
     """`potential_grad` and `likelihood_grad` on fixed data, compiled once for all parameters."""
-    cell = CELLS[cell_key]
-    model = CellGP(torch.as_tensor(X), torch.as_tensor(z)[:, None], cell=cell).pyro_model.sample
-    sampled = [site for site in cell.sites if site not in _DETERMINISTIC]
+    model, sampled = cell_model(cell_key, X, z)
 
     def potential(free):
         return potential_energy(model, (), {}, free)
