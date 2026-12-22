@@ -1,0 +1,585 @@
+"""The verdict per claim of Section 4.9, and the report around it, from the Tier A tables alone.
+
+    python report.py --out O --repo P
+
+reads `O/tables/`, which `tier_a.py merge` writes, and writes `O/verdicts.csv`, `O/REPORT.md` and
+`O/summary.json`. The analyses are exploratory and outside the preregistered questions SQ1 to SQ3; a
+verdict here alters no preregistered conclusion.
+
+The rules, fixed before any table of the stored runs was made. All read the cell AA on the synthetic
+families. Unless a rule says otherwise, a family's number is the median over its seeds, at the last
+iteration t = 199, and "holds" means on at least 6 of the 8 families. A claim is `supported` if all of
+its conditions hold, `contradicted` if one of its opposite conditions does, and `not determined`
+otherwise, so also if fewer than 6 families are present. A claim whose table is absent is `not
+determined` with the readout "table missing".
+
+SC: supported if the median log10 regret on aligned10 exceeds that on aligned3 by at least 0.3
+    (`size_contrast`, `difference`) and the information gain stays below 0.5 of its ceiling at every
+    iteration of the grid (`infogain_by_t`, `ratio`), contradicted only if both fail. Descriptive.
+HP-K: supported if the information gain stays below 0.5 of its ceiling at every iteration of the grid,
+    contradicted if it exceeds 0.9 at one of them (`infogain_by_t`, `ratio`). Partial, since it covers
+    D = 100 alone, until Tier C1 varies the dimension.
+HP-S: supported if more than 0.5 of a run's fits are excluded, contradicted if fewer than 0.05 are
+    (`sampler_per_fit`, `excluded`).
+AQ-flat: supported if the acquisition optimizer moves less than 0.10 of the inactive coordinates from
+    their starting value, contradicted if more than 0.50 (`acq_by_group`, `share_moved`; Tier B).
+AQ-act: supported if the acquisition gradient per active coordinate at the starting points is at least 2
+    times that of PA, contradicted if at most equal to it (`acq_by_group`, `grad_start`; Tier B).
+UD-ell: supported if the inactive `kernel_ell` has a contraction and a Kolmogorov-Smirnov distance both
+    below 0.10 and the active contraction exceeds the inactive one by at least 0.20, contradicted if the
+    inactive contraction exceeds 0.30 (`contraction_by_t`, `contraction` and `ks`).
+UD-prior: supported if the pointer to the comparison with the R2-D2 prior exists (`r2d2_pointer.json`),
+    which is the test of this claim and is not repeated.
+UD-samp: the rule of HP-S; the readout also names the parameter group that has the largest R-hat in most
+    fits (`sampler_per_fit`, `r_hat_max_*`). The rule sees that the sampler fails, not why.
+BD-act: supported if more than 0.10 of the active coordinates with an interior optimum are exactly at 0
+    or 1, over all BO iterations, contradicted if fewer than 0.02 are (`boundary_per_run`, `share`).
+BD-inact: contradicted if more than 0.10 of the inactive coordinates are exactly at 0 or 1, over all BO
+    iterations, supported if fewer than 0.02 are (`boundary_per_run`, `share`).
+BD-faces: supported if at least 0.9 of the 2|S| faces and at most 0.5 of the 2^|S| vertices of the active
+    box were visited, contradicted if fewer than 0.5 of the faces or more than 0.5 of the vertices were
+    (`faces_by_t`, `faces_visited` and `vertices_visited`). With |S| = 10 a run has fewer queries than
+    half the vertices, so there the condition on the vertices cannot fail.
+EXPL: supported if the observation traveling salesman distance over that of random search is below 0.8 in
+    the active space and between 0.8 and 1.2 in the inactive one, contradicted if it is at least 1.0 in
+    the active space or outside 0.8 to 1.2 in the inactive one (`otsd_by_t`, `ratio_to_sobol`).
+
+Two numbers were known when the rules were written: the thesis already reports that every fit of AA is
+excluded (HP-S, UD-samp), and the laptop's copies of some runs had shown inactive shares near 0.75
+(BD-inact). For these claims the verdict restates what prompted the question on the full set of runs.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import functools
+import json
+import operator
+import subprocess
+import sys
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import NamedTuple
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+import common  # noqa: E402
+import sampler  # noqa: E402
+
+AA, PA = "additive-amplitude", "product-amplitude"
+LAST = common.T_GRID[-1]
+NEEDED = 6  # of the 8 families
+COLUMNS = ("claim", "expectation", "readout", "value", "interval", "verdict", "table", "figure")
+POINTER = "r2d2_pointer.json"
+
+Read = Callable[[str], list[dict[str, str]]]
+
+
+class Value(NamedTuple):
+    """A family's number, with its interval over seeds where the tables give one."""
+
+    median: float
+    low: float | None = None
+    high: float | None = None
+    n_seeds: int | None = None
+
+
+@dataclass(frozen=True)
+class Condition:
+    text: str
+    bounds: tuple[float, ...]
+
+    def __call__(self, value: float) -> bool:
+        return bool(_TESTS[self.text](value, *self.bounds))
+
+    def __str__(self) -> str:
+        return f"{self.text} {' to '.join(str(bound) for bound in self.bounds)}"
+
+
+_TESTS = {
+    "below": operator.lt, "at most": operator.le, "above": operator.gt, "at least": operator.ge,
+    "within": lambda value, low, high: low <= value <= high,
+    "outside": lambda value, low, high: not low <= value <= high,
+}
+
+
+@dataclass(frozen=True)
+class Readout:
+    """One number per family, the condition the claim predicts and, if it has one, the opposite one."""
+
+    what: str
+    read: Callable[[Read], dict[str, Value]]
+    holds: Condition
+    fails: Condition | None = None
+    needed: int = NEEDED
+    unit: str = "families"
+
+
+@dataclass(frozen=True)
+class Claim:
+    name: str
+    expectation: str
+    table: str
+    figure: str
+    readouts: tuple[Readout, ...] = ()
+    contradicted_if: Callable = any  # of the readouts' opposite conditions
+    remark: Callable[[Read], str] | None = None  # appended to the readout
+
+
+# --- the numbers per family ---
+
+
+def reader(folder: Path) -> Read:
+    """Reads a table of `folder` as text rows, and the pointer as one row, each once.
+
+    `FileNotFoundError` if the file is absent, which is how `merge` leaves a table without rows.
+    """
+    @functools.cache
+    def read(name: str) -> list[dict[str, str]]:
+        if name == POINTER:
+            return [json.loads((Path(folder) / name).read_text())]
+        with (Path(folder) / f"{name}.csv").open(newline="") as handle:
+            return list(csv.DictReader(handle))
+    return read
+
+
+def _summary(read: Read, table: str, **where) -> dict[str, dict[str, str]]:
+    """By family, the row of a summarized table that matches `where` (AA unless it names a method)."""
+    where = {"method": AA, "t": LAST, **where}
+    return {row["family"]: row for row in read(table) if row["family"] in common.FAMILIES
+            and all(row[column] == str(value) for column, value in where.items())}
+
+
+def _value(row: dict[str, str], scale: float = 1.0) -> Value:
+    return Value(*(float(row[column]) / scale for column in ("median", "low", "high")),
+                 int(row["n_seeds"]))
+
+
+def summarized(table: str, **where) -> Callable[[Read], dict[str, Value]]:
+    return lambda read: {family: _value(row) for family, row in _summary(read, table, **where).items()}
+
+
+def _over_seeds(runs: dict[str, dict[str, float]]) -> dict[str, Value]:
+    return {family: Value(*common.seed_interval(np.array(list(by_seed.values()))), len(by_seed))
+            for family, by_seed in runs.items()}
+
+
+def boundary_share(group: str) -> Callable[[Read], dict[str, Value]]:
+    """The exact-bound share over all BO iterations: a run's bins, weighted by their iterations."""
+    def read_shares(read: Read) -> dict[str, Value]:
+        bins: dict[str, dict[str, list[tuple[float, int]]]] = {}
+        for row in read("boundary_per_run"):
+            if (row["family"] in common.FAMILIES and row["method"] == AA and row["group"] == group
+                    and float(row["band"]) == 0.0):
+                bins.setdefault(row["family"], {}).setdefault(row["seed"], []).append(
+                    (float(row["share"]), int(row["n_iterations"])))
+        return _over_seeds({
+            family: {seed: sum(share * n for share, n in of_run) / sum(n for _, n in of_run)
+                     for seed, of_run in by_seed.items()}
+            for family, by_seed in bins.items()})
+    return read_shares
+
+
+def _aa_fits(read: Read) -> list[dict[str, str]]:
+    return [row for row in read("sampler_per_fit")
+            if row["family"] in common.FAMILIES and row["method"] == AA]
+
+
+def share_excluded(read: Read) -> dict[str, Value]:
+    runs: dict[str, dict[str, list[float]]] = {}
+    for row in _aa_fits(read):
+        runs.setdefault(row["family"], {}).setdefault(row["seed"], []).append(float(row["excluded"]))
+    return _over_seeds({family: {seed: float(np.mean(fits)) for seed, fits in by_seed.items()}
+                        for family, by_seed in runs.items()})
+
+
+def worst_group(read: Read) -> str:
+    """Which parameter group has the largest R-hat most often: a description of the pooled fits."""
+    names = [f"r_hat_max_{group}" for group in sampler.GROUPS]
+    fits = [{name: float(row[name]) for name in names} for row in _aa_fits(read)]
+    counts = Counter(group for group in map(sampler._worst_group, fits) if group is not None)
+    if not counts:
+        return "no fit has a finite R-hat"
+    group, n = counts.most_common(1)[0]
+    return f"largest R-hat most often in the group {group} ({100 * n / len(fits):.0f} % of {len(fits)} fits)"
+
+
+def fits_ok(table: str, **where) -> Callable[[Read], str]:
+    """How many of the fits behind a draw-based readout passed the convergence check."""
+    def text(read: Read) -> str:
+        shares = [value.median for value in
+                  summarized(table, quantity="share_fits_ok", **where)(read).values()]
+        return f"share_fits_ok {np.median(shares):.2f}" if shares else f"no share_fits_ok at t = {LAST}"
+    return text
+
+
+def largest_infogain_ratio(read: Read) -> dict[str, Value]:
+    """The largest over the grid's iterations of the median over seeds."""
+    largest: dict[str, Value] = {}
+    for t in common.T_GRID:
+        for family, row in _summary(read, "infogain_by_t", quantity="ratio", t=t).items():
+            largest[family] = max(largest.get(family, _value(row)), _value(row))
+    return largest
+
+
+def size_difference(read: Read) -> dict[str, Value]:
+    return {"aligned10 minus aligned3": Value(float(row["difference"])) for row in read("size_contrast")
+            if (row["kind"], row["method"], row["t"]) == ("size", AA, str(LAST))}
+
+
+def _lengthscale(read: Read, group: str, quantity: str) -> dict[str, Value]:
+    return summarized("contraction_by_t", site="kernel_ell", group=group, quantity=quantity)(read)
+
+
+def larger_of_contraction_and_ks(read: Read) -> dict[str, Value]:
+    """Below a threshold exactly where both are."""
+    ks = _lengthscale(read, "inactive", "ks")
+    return {family: Value(max(value.median, ks[family].median))
+            for family, value in _lengthscale(read, "inactive", "contraction").items() if family in ks}
+
+
+def contraction_gap(read: Read) -> dict[str, Value]:
+    inactive = _lengthscale(read, "inactive", "contraction")
+    return {family: Value(value.median - inactive[family].median)
+            for family, value in _lengthscale(read, "active", "contraction").items()
+            if family in inactive}
+
+
+def visited(quantity: str, total: Callable[[int], float]) -> Callable[[Read], dict[str, Value]]:
+    """The visited share of the `total(2|S|)` faces or vertices."""
+    return lambda read: {family: _value(row, total(int(row["n_faces"])))
+                         for family, row in _summary(read, "faces_by_t", quantity=quantity).items()}
+
+
+def gradient_ratio(read: Read) -> dict[str, Value]:
+    by_method = [summarized("acq_by_group", group="active", quantity="grad_start", method=method)(read)
+                 for method in (AA, PA)]
+    return {family: Value(value.median / by_method[1][family].median)
+            for family, value in by_method[0].items() if family in by_method[1]}
+
+
+# --- the rules ---
+
+_RATIO = "largest over the iterations of the information gain over its ceiling"
+_AT_BOUND = "coordinates at exactly 0 or 1, all BO iterations"
+_EXCLUDED = Readout("share of a run's fits excluded by the convergence check", share_excluded,
+                    Condition("above", (0.5,)), Condition("below", (0.05,)))
+
+CLAIMS = (
+    Claim("SC", "The sparsity prior reduces the dependence on the dimension to a dependence on the "
+                "number of active coordinates (assumed, not shown).",
+          "size_contrast, infogain_by_t", "regret_vs_size, infogain_ratio",
+          (Readout(f"median log10 regret on aligned10 minus aligned3 at t = {LAST}", size_difference,
+                   Condition("at least", (0.3,)), Condition("below", (0.3,)), 1, "contrasts"),
+           Readout(_RATIO, largest_infogain_ratio,
+                   Condition("below", (0.5,)), Condition("at least", (0.5,)))),
+          contradicted_if=all, remark=fits_ok("infogain_by_t")),
+    Claim("HP-K", "The kernel matrix stays far from diagonal in any dimension.",
+          "infogain_by_t", "infogain_ratio",
+          (Readout(_RATIO, largest_infogain_ratio,
+                   Condition("below", (0.5,)), Condition("above", (0.9,))),),
+          remark=lambda read: f"{fits_ok('infogain_by_t')(read)}; partial: D = 100 only, until Tier C1"),
+    Claim("HP-S", "The sampler's counterpart of a collapsed fit, a chain that does not mix, remains "
+                  "possible.",
+          "sampler_per_fit", "sampler_by_iteration", (_EXCLUDED,)),
+    Claim("AQ-flat", "The acquisition gradient along a coordinate is proportional to its squared "
+                     "amplitude, so an inactive coordinate is inherited from the starting point.",
+          "acq_by_group (Tier B)", "displacement_by_group (Tier B)",
+          (Readout("share of the inactive coordinates the acquisition optimizer moved",
+                   summarized("acq_by_group", group="inactive", quantity="share_moved"),
+                   Condition("below", (0.10,)), Condition("above", (0.50,))),)),
+    Claim("AQ-act", "The acquisition surface is less flat in the active coordinates than under a "
+                    "distance-based kernel.",
+          "acq_by_group (Tier B)", "gradient_vs_relevance (Tier B)",
+          (Readout("acquisition gradient per active coordinate at the starts, AA over PA",
+                   gradient_ratio, Condition("at least", (2.0,)), Condition("at most", (1.0,))),)),
+    Claim("UD-ell", "The lengthscale of an inactive coordinate is determined by its prior alone.",
+          "contraction_by_t", "contraction",
+          (Readout(f"contraction of the inactive kernel_ell at t = {LAST}",
+                   lambda read: _lengthscale(read, "inactive", "contraction"),
+                   Condition("below", (0.10,)), Condition("above", (0.30,))),
+           Readout("the larger of that contraction and the KS distance", larger_of_contraction_and_ks,
+                   Condition("below", (0.10,))),
+           Readout("active minus inactive contraction", contraction_gap,
+                   Condition("at least", (0.20,)))),
+          remark=fits_ok("contraction_by_t", site="kernel_ell", group="inactive")),
+    Claim("UD-prior", "The hyperprior is a modeling assumption.", POINTER,
+          "none (the thesis's fig:exp-twin-over-t)"),
+    Claim("UD-samp", "Directions that the data leave undetermined are demanding for the sampler.",
+          "sampler_per_fit", "sampler_by_iteration", (_EXCLUDED,), remark=worst_group),
+    Claim("BD-act", "The active coordinates have a preference for the boundary, present already in the "
+                    "prior.",
+          "boundary_per_run", "boundary_by_iteration",
+          (Readout(f"share of the active, interior-optimum {_AT_BOUND}",
+                   boundary_share("active_opt_interior"),
+                   Condition("above", (0.10,)), Condition("below", (0.02,))),)),
+    Claim("BD-inact", "The inactive coordinates are not moved.",
+          "boundary_per_run", "boundary_by_iteration, inheritance",
+          (Readout(f"share of the inactive {_AT_BOUND}", boundary_share("inactive"),
+                   Condition("below", (0.02,)), Condition("above", (0.10,))),)),
+    Claim("BD-faces", "The uncertainty at the boundary is resolved on the 2|S| faces, not at the 2^|S| "
+                      "vertices.",
+          "faces_by_t", "none",
+          (Readout(f"share of the 2|S| faces visited by t = {LAST}",
+                   visited("faces_visited", lambda n_faces: n_faces),
+                   Condition("at least", (0.9,)), Condition("below", (0.5,))),
+           Readout("share of the 2^|S| vertices visited",
+                   visited("vertices_visited", lambda n_faces: 2.0 ** (n_faces // 2)),
+                   Condition("at most", (0.5,)), Condition("above", (0.5,)))),
+          remark=lambda read: "with |S| = 10 the vertex condition cannot fail (180 queries, 1024 "
+                              "vertices)"),
+    Claim("EXPL", "The search is local in the active coordinates and like random search in the inactive "
+                  "ones.",
+          "otsd_by_t", "otsd_ratio",
+          (Readout(f"tour length over that of random search at t = {LAST}, active space",
+                   summarized("otsd_by_t", space="active", quantity="ratio_to_sobol"),
+                   Condition("below", (0.8,)), Condition("at least", (1.0,))),
+           Readout("the same, inactive space",
+                   summarized("otsd_by_t", space="inactive", quantity="ratio_to_sobol"),
+                   Condition("within", (0.8, 1.2)), Condition("outside", (0.8, 1.2))))),
+)
+
+
+def judge(claim: Claim, read: Read) -> tuple[dict[str, str], list[tuple[Readout, dict[str, Value]]]]:
+    """The claim's row of `verdicts.csv`, and the numbers per family it rests on."""
+    row = {**dict.fromkeys(COLUMNS, ""), "claim": claim.name, "expectation": claim.expectation,
+           "table": claim.table, "figure": claim.figure, "verdict": "not determined"}
+    try:
+        if claim.table == POINTER:
+            return {**row, "verdict": "supported", "value": read(POINTER)[0]["snapshot"],
+                    "readout": "the comparison of the half-Cauchy with the R2-D2 prior exists"}, []
+        found = [(readout, readout.read(read)) for readout in claim.readouts]
+        remark = [claim.remark(read)] if claim.remark else []
+    except FileNotFoundError:
+        return {**row, "readout": "table missing"}, []
+
+    texts, held, failed = [], [], []
+    for readout, values in found:
+        medians = [value.median for value in values.values()]
+        n_held = sum(map(readout.holds, medians))
+        counts = f"{readout.holds} on {n_held}"
+        held.append(n_held >= readout.needed)
+        if readout.fails:
+            n_failed = sum(map(readout.fails, medians))
+            counts += f", {readout.fails} on {n_failed}"
+            failed.append(n_failed >= readout.needed)
+        texts.append(f"{readout.what}: {counts} of {len(values)} {readout.unit}")
+    row["readout"] = "; ".join(texts + remark)
+    numbers = [[value.median for value in values.values()] for _, values in found]
+    row["value"] = "; ".join(f"{np.median(m):.3f}" if m else "none" for m in numbers)
+    row["interval"] = "; ".join(f"{min(m):.3f} to {max(m):.3f}" if m else "none" for m in numbers)
+    if all(held):
+        row["verdict"] = "supported"
+    elif claim.contradicted_if(failed):
+        row["verdict"] = "contradicted"
+    return row, found
+
+
+# --- the report ---
+
+INTRO = """\
+These analyses are exploratory and outside the preregistered questions SQ1 to SQ3.
+
+# Mechanism analyses: report on the output `{stamp}`
+
+They ask whether the mechanisms that Section 4.9 of the thesis describes show up in the stored runs. No
+verdict below alters a preregistered conclusion, and no p-value is confirmatory.
+
+- **Seeds are the unit.** A run gives one number per cell of a table. Intervals are 95 % bootstrap
+  intervals of the median over seeds, 10 per objective family and 5 per Bencher task, and are wide.
+  Iterations of a run and draws of a fit are not independent replicates.
+- **Draws are draws.** The hyperparameter readouts describe the draws the BO loop used, many of whose
+  fits failed the convergence check. They are not a posterior, and are to be read beside
+  `share_fits_ok`.
+"""
+VERDICTS = """
+## Verdicts
+
+The rules stand in the docstring of `report.py` and were fixed before these tables were made. They read
+the cell AA (`additive-amplitude`) on the synthetic families, and need at least 6 of the 8. `value` is
+the median of the families' medians over seeds and `interval` the range of those medians, one entry per
+part of the readout. That every fit of AA is excluded (HP-S, UD-samp), and that inactive coordinates sit
+at the bounds in some runs (BD-inact), was known when the rules were written.
+"""
+PER_FAMILY = """
+### The numbers per family
+
+The median over seeds and, where a table gives one, its interval over seeds.
+"""
+
+
+@dataclass(frozen=True)
+class Section:
+    title: str
+    tables: tuple[str, ...]
+    figures: tuple[str, ...]
+    caveat: str
+
+
+_CIRCULAR = ("On the Bencher tasks the dominant/secondary split is defined from where the best points sit "
+             "on the border. A boundary share split that way is circular and is to be read only beside "
+             "the unsplit share.")
+SECTIONS = (
+    Section("Boundary, inheritance and faces (A1)",
+            ("boundary_by_t", "boundary_per_run", "inheritance_by_bin", "faces_by_t", "dominant"),
+            ("boundary_by_iteration", "boundary_bencher", "inheritance"),
+            "A preference for the boundary is read only on `active_opt_interior`: where the optimum "
+            f"itself is at a bound, a query there may be right. {_CIRCULAR}"),
+    Section("Exploration (A2)", ("otsd_by_t",), ("otsd_ratio", "otsd_bencher"),
+            "The tour covers all evaluated points, the shared initial design included, so the ratio to "
+            "random search starts at 1."),
+    Section("Sampler (A3)", ("sampler_by_bin", "sampler_per_fit", "sampler_all_fits"),
+            ("sampler_by_iteration",),
+            "Only the mean number of steps per fit was stored, so the share of saturated transitions is "
+            "bounded and not known. A failing fit does not show that undetermined directions caused it. "
+            "`sampler_all_fits` pools the fits and is a description, not an inference over seeds."),
+    Section("Hyperparameters (A4)", ("trajectory_by_t", "contraction_by_t"),
+            ("hyper_trajectories", "hyper_trajectories_bencher", "contraction"),
+            "The draws are read as they are, with `share_fits_ok`. On `model_active` and "
+            "`model_inactive` only `kernel_ell` is compared with its prior: these groups threshold the "
+            "cell's own local scales, so a contraction of those scales would measure the selection. The "
+            "lengthscale cells therefore have no contraction there."),
+    Section("The R2-D2 prior (A5)", (), (),
+            "The comparison of the priors exists and is not repeated here; `tables/r2d2_pointer.json` "
+            "names its files."),
+    Section("Regret and problem size (A6)", ("regret", "size_contrast"), ("regret_vs_size",),
+            "Equal seeds of aligned3 and aligned10 are different functions, so that contrast is unpaired, "
+            "and the families differ in more than the number of active coordinates. The p-values are not "
+            "corrected."),
+    Section("Information gain (A6)", ("infogain_by_t", "infogain_per_fit"), ("infogain_ratio",),
+            "A ratio of 1 is a diagonal kernel matrix. The queries crowd together as a run proceeds, "
+            "which alone lowers the ratio, and the runs have D = 100 only. The draws are those the loop "
+            "used; read them with `share_fits_ok`."),
+)
+
+
+def markdown_table(rows: list[dict]) -> str:
+    def line(cells) -> str:
+        return "| " + " | ".join(str(cell).replace("|", r"\|").replace("\n", " ") for cell in cells) + " |"
+    return "\n".join([line(rows[0]), line("---" for _ in rows[0]), *(line(row.values()) for row in rows)])
+
+
+def _optional(read: Read, name: str) -> list[dict[str, str]]:
+    try:
+        return read(name)
+    except FileNotFoundError:
+        return []
+
+
+def inventory_counts(rows: list[dict[str, str]]) -> dict[str, dict[str, int]]:
+    return {scope: {column: sum(int(row[column]) for row in rows if row["family"] in names)
+                    for column in ("expected", "found", "complete")}
+            for scope, names in (("synthetic", common.FAMILIES), ("bencher", common.BENCH_TASKS))}
+
+
+def crosscheck_counts(rows: list[dict[str, str]]) -> dict[str, int]:
+    found = Counter(row["passed"] for row in rows)
+    return {"passed": found["1"], "failed": found["0"], "not_applicable": found[""]}
+
+
+def per_family(found: list[tuple[Readout, dict[str, Value]]]) -> list[dict[str, str]]:
+    """One row per readout and one column per family; a readout two claims share appears once."""
+    def cell(value: Value | None) -> str:
+        if value is None:
+            return ""
+        interval = "" if value.low is None else f" [{value.low:.3f}, {value.high:.3f}]"
+        return f"{value.median:.3f}{interval}"
+    return list({readout.what: {"readout": readout.what,
+                                **{family: cell(values.get(family)) for family in common.FAMILIES}}
+                 for readout, values in found if readout.unit == "families"}.values())
+
+
+def crosscheck_text(rows: list[dict[str, str]]) -> str:
+    if not rows:
+        return "The table `crosschecks` is absent."
+    counts = crosscheck_counts(rows)
+    order = {"0": 0, "1": 1, "": 2}
+    results = {"0": "FAILED", "1": "passed", "": "not applicable"}
+    table = [{"result": results[row["passed"]], **{k: v for k, v in row.items() if k != "passed"}}
+             for row in sorted(rows, key=lambda row: order[row["passed"]])]
+    return (f"{counts['failed']} failed, {counts['passed']} passed, {counts['not_applicable']} not "
+            "applicable: a check that needs more runs than this output covers, or that is not one of "
+            f"pass or fail. Failures come first.\n\n{markdown_table(table)}")
+
+
+def inventory_text(rows: list[dict[str, str]], shown: int = 20) -> str:
+    """The counts, and the first `shown` runs with a reason."""
+    if not rows:
+        return "The table `inventory` is absent."
+    counts = [{"runs": scope, **found} for scope, found in inventory_counts(rows).items()]
+    text = markdown_table(counts)
+    reasons = [{"run": f"{row['family']}/{row['method']}/seed{int(row['seed']):02d}",
+                "complete": row["complete"], "reason": row["reason"]} for row in rows if row["reason"]]
+    if reasons:
+        text += (f"\n\n{len(reasons)} runs were left out of all tables, or, if complete, of the "
+                 f"contraction only. The first {min(shown, len(reasons))}; `tables/inventory.csv` has "
+                 f"all:\n\n{markdown_table(reasons[:shown])}")
+    return text
+
+
+def section_text(section: Section, notes: dict[str, str]) -> str:
+    """A table without a note is one `merge` did not write."""
+    lines = [f"- `tables/{name}.csv`: {notes.get(name, 'absent in this output.')}"
+             for name in section.tables]
+    if section.figures:
+        lines.append("- Figures, each drawn if its table is there: "
+                     + ", ".join(f"`figures/{name}`" for name in section.figures) + ".")
+    return "\n\n".join([f"## {section.title}", section.caveat, *(["\n".join(lines)] if lines else [])])
+
+
+def report_text(stamp: str, verdicts: list[dict], found: list, read: Read) -> str:
+    notes = {row["table"]: row["note"] for row in _optional(read, "notes")}
+    named = {name for section in SECTIONS for name in section.tables} | {"inventory", "crosschecks"}
+    others = [f"- `tables/{name}.csv`: {note}" for name, note in notes.items() if name not in named]
+    return "\n".join([
+        INTRO.format(stamp=stamp), VERDICTS.strip(), "", markdown_table(verdicts), PER_FAMILY,
+        markdown_table(per_family(found)) if found else "No table that a rule reads is present.",
+        "\n## Cross-checks\n", crosscheck_text(_optional(read, "crosschecks")),
+        "\n## Inventory\n", inventory_text(_optional(read, "inventory")), "",
+        "\n\n".join(section_text(section, notes) for section in SECTIONS),
+        *(["\n## Other tables\n", *others] if others else []),
+    ]) + "\n"
+
+
+def git_head(repo: Path) -> str:
+    return subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], check=True,
+                          capture_output=True, text=True).stdout.strip()
+
+
+def write_report(out: Path, repo: Path) -> None:
+    out = Path(out).resolve()
+    if not (out / "tables").is_dir():
+        raise FileNotFoundError(f"no {out}/tables: run `tier_a.py merge` first")
+    read = reader(out / "tables")
+    judged = [judge(claim, read) for claim in CLAIMS]
+    verdicts = [row for row, _ in judged]
+    common.write_csv(out / "verdicts.csv", verdicts)
+    (out / "REPORT.md").write_text(
+        report_text(out.name, verdicts, [pair for _, pairs in judged for pair in pairs], read))
+    (out / "summary.json").write_text(json.dumps({
+        "stamp": out.name, "git_head": git_head(repo),
+        "python": sys.version.split()[0], "numpy": np.__version__,
+        "inventory": inventory_counts(_optional(read, "inventory")),
+        "crosschecks": crosscheck_counts(_optional(read, "crosschecks")),
+    }, indent=2) + "\n")
+    for row in verdicts:
+        print(f"{row['claim']}: {row['verdict']}", flush=True)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Verdicts and report of the exploratory analyses.")
+    parser.add_argument("--out", type=Path, required=True, help="the output directory with tables/")
+    parser.add_argument("--repo", type=Path, required=True, help="the repository root")
+    args = parser.parse_args(argv)
+    write_report(args.out, args.repo)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
