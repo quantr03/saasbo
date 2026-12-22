@@ -66,7 +66,7 @@ def _defined(rows: list[dict], column: str) -> np.ndarray:
     return values[~np.isnan(values)]
 
 
-def _worst_group(row: dict) -> str | None:
+def worst_group(row: dict) -> str | None:
     """The group with the largest finite R-hat, the first of `GROUPS` on a tie; None if none is finite."""
     finite = [group for group in GROUPS if math.isfinite(row[f"r_hat_max_{group}"])]
     return max(finite, key=lambda group: row[f"r_hat_max_{group}"], default=None)
@@ -82,7 +82,7 @@ def _run_values(rows: list[dict]) -> dict[str, float]:
         defined = _defined(rows, column)
         if len(defined):
             values[column] = float(np.median(defined))
-    worst = [_worst_group(row) for row in rows]
+    worst = [worst_group(row) for row in rows]
     values.update({f"worst_group_{group}": worst.count(group) / len(rows) for group in GROUPS})
     return values
 

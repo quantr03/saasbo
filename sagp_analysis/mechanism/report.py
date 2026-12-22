@@ -7,20 +7,31 @@ for Tier C2 `ell_profile.py` write, and writes `O/verdicts.csv`, `O/REPORT.md` a
 are exploratory and outside the preregistered questions SQ1 to SQ3; a verdict here alters no preregistered
 conclusion.
 
-The rules, fixed before any table of the stored runs was made. All read the cell AA on the synthetic
-families. Unless a rule says otherwise, a family's number is the median over its seeds, at the last
-iteration t = 199, and "holds" means on at least 6 of the 8 families. A claim is `supported` if all of
-its conditions hold, `contradicted` if one of its opposite conditions does, and `not determined`
-otherwise, so also if fewer than 6 families are present. A claim whose table is absent is `not
-determined` with the readout "table missing". Every other readout ends with the smallest number of seeds
-behind the family numbers it used, since the rules themselves do not ask for a number of seeds.
+The rules were fixed before any table of the stored runs was made, with one exception: the comparator of
+AQ-act was changed from PA to PL on 2026-12-22, after a whole-branch review found that PA's kernel is not
+distance-based. At that time replay records existed for one objective (aligned3, seed 0, two iterations,
+from smoke jobs) and for no other, and no full Tier B table had been made. That review moved no threshold.
+It also left UD-prior unjudged, which reads no number and until then was called supported wherever its
+pointer existed.
+
+All rules read the cell AA on the synthetic families. Unless a rule says otherwise, a family's number is
+the median over its seeds, at the last iteration t = 199, and "holds" means on at least 6 of the 8
+families. A claim is `supported` if all of its conditions hold, `contradicted` if one of its opposite
+conditions does, and `not determined` otherwise, so also if fewer than 6 families are present. A claim
+whose table is absent is `not determined` with the readout "table missing". Every other readout of a rule
+ends with the smallest number of seeds behind the family numbers it used, since the rules themselves do
+not ask for a number of seeds.
 
 `verdicts.csv` has the columns `claim, expectation, readout, value, interval, verdict, table, figure,
-note`. `value` is the median of the family medians and `interval` their range, which `note` repeats.
+note`. `value` is the median of the family medians and `interval` their range, which `note` repeats, or
+"none" where the readout is a single number.
 
 SC: supported if the median log10 regret on aligned10 exceeds that on aligned3 by at least 0.3
     (`size_contrast`, `difference`) and the information gain stays below 0.5 of its ceiling at every
-    iteration of the grid (`infogain_by_t`, `ratio`), contradicted only if both fail. Descriptive.
+    iteration of the grid (`infogain_by_t`, `ratio`), contradicted only if both fail. Descriptive: every
+    run has D = 100, so the dependence on d was not varied, and the first part holds for any method on a
+    harder problem. The readout therefore quotes the same difference for random search and AA's gap to
+    `oracle_S` on both families, which decide nothing.
 HP-K: supported if the information gain stays below 0.5 of its ceiling at every iteration of the grid,
     contradicted if it exceeds 0.9 at one of them (`infogain_by_t`, `ratio`). Partial, since it covers
     D = 100 alone. Where Tier C1 has varied the dimension offline (`kernel_dim_by_D`), the readout quotes
@@ -32,21 +43,29 @@ AQ-flat: supported if the acquisition optimizer moves less than 0.10 of the inac
     their starting value, contradicted if more than 0.50 (`acq_by_group`, `share_moved` at `t = all`, a
     run's mean over its replayed iterations; Tier B).
 AQ-act: supported if the acquisition gradient per active coordinate at the starting points is at least 2
-    times that of PA, contradicted if at most equal to it (`acq_by_group`, `grad_start` at `t = all`; Tier
-    B). A family where PA's is absent or not above 0 counts neither for nor against. The readouts of both
-    AQ claims also quote the number over the replays that returned the stored query
-    (`acq_by_group_reproduced`), which decides nothing.
+    times that of PL, the cell whose kernel is distance-based (a Matern-5/2 of the scaled Euclidean
+    distance), contradicted if at most equal to it (`acq_by_group`, `grad_start` at `t = all`; Tier B). A
+    family where PL's is absent or not above 0 counts neither for nor against. The readout also quotes the
+    ratio over PA, whose kernel is a product but not a function of the distance, and over `dsp_map`, and the
+    readouts of both AQ claims the number over the replays that returned the stored query
+    (`acq_by_group_reproduced`). These decide nothing.
 UD-ell: supported if the inactive `kernel_ell` has a contraction and a Kolmogorov-Smirnov distance both
     below 0.10 and the active contraction exceeds the inactive one by at least 0.20, contradicted if the
-    inactive contraction exceeds 0.30 (`contraction_by_t`, `contraction` and `ks`). Where Tier C2 has fitted the
-    cells on Sobol designs (`lengthscale_vs_n`, `profile_flatness_summary`), the readout quotes its numbers for
-    AA at n = 200, which decide nothing.
-UD-prior: supported if the pointer to the comparison with the R2-D2 prior exists (`r2d2_pointer.json`),
-    which is the test of this claim and is not repeated.
+    inactive contraction exceeds 0.30 (`contraction_by_t`, `contraction` and `ks`). A chain that stayed near
+    its starting values pools to their distribution, uniform on (-2, 2) in the log, and so has a contraction
+    of about 0.39 without any information from the data. The readout therefore quotes `within_sd` beside the
+    prior's 1.5: a contradiction with a `within_sd` well below that is not to be read as information. It also
+    quotes the contraction and `ks` on the model's own inactive set and, where Tier C2 has fitted the cells
+    on Sobol designs (`lengthscale_vs_n`, `profile_flatness_summary`), its numbers for AA at n = 200. All of
+    these decide nothing.
+UD-prior: not judged. Its test is the existing comparison with the R2-D2 prior, which `r2d2_pointer.json`
+    names and which is not repeated.
 UD-samp: supported if the lengthscales have the largest finite R-hat of the three parameter groups in at
     least 0.5 of a run's fits and more than 0.5 of the fits are excluded, contradicted if they have it in
-    at most 0.2 (`sampler_per_fit`, `r_hat_max_*` and `excluded`). This locates the group that mixes
-    worst and does not show that undetermined directions cause the failure.
+    at most 0.2 (`sampler_per_fit`, `r_hat_max_*` and `excluded`). The 0.5 is about the chance level: 100
+    of the 203 monitored statistics of AA are lengthscales, 0.49. The readout states that, and how many
+    fits lack a finite R-hat. This locates the group that mixes worst and does not show that undetermined
+    directions cause the failure.
 BD-act: supported if more than 0.10 of the active coordinates with an interior optimum are exactly at 0
     or 1, over all BO iterations, contradicted if fewer than 0.02 are (`boundary_per_run`, `share`).
     That the preference is present already in the prior is not measured.
@@ -55,7 +74,9 @@ BD-inact: contradicted if more than 0.10 of the inactive coordinates are exactly
 BD-faces: supported if at least 0.9 of the 2|S| faces and at most 0.5 of the 2^|S| vertices of the active
     box were visited, contradicted if fewer than 0.5 of the faces or more than 0.5 of the vertices were
     (`faces_by_t`, `faces_visited` and `vertices_visited`). With |S| = 10 a run has fewer queries than
-    half the vertices, so there the condition on the vertices cannot fail.
+    half the vertices, so there the condition on the vertices cannot fail. With |S| of 5, 6 or 8 it fails only
+    if more than 16, 32 or 128 distinct vertices are among the 180 queries, so the verdict rests mostly on
+    the faces in every family but aligned3.
 EXPL: supported if the observation traveling salesman distance over that of random search is below 0.8 in
     the active space and between 0.8 and 1.2 in the inactive one, contradicted if it is at least 1.0 in
     the active space or outside 0.8 to 1.2 in the inactive one (`otsd_by_t`, `ratio_to_sobol`).
@@ -71,6 +92,7 @@ import argparse
 import csv
 import functools
 import json
+import math
 import operator
 import subprocess
 import sys
@@ -90,6 +112,7 @@ import common  # noqa: E402
 import sampler  # noqa: E402
 
 AA, PA, PL = "additive-amplitude", "product-amplitude", "product-lengthscale"
+DSP = "dsp_map"
 LAST = common.T_GRID[-1]
 NEEDED = 6  # of the 8 families
 COLUMNS = ("claim", "expectation", "readout", "value", "interval", "verdict", "table", "figure",
@@ -236,7 +259,7 @@ def share_excluded(read: Read) -> dict[str, Value]:
 def worst_group(row: dict[str, str]) -> str | None:
     """The parameter group with the fit's largest finite R-hat; None if none is finite."""
     names = [f"r_hat_max_{group}" for group in sampler.GROUPS]
-    return sampler._worst_group({name: float(row[name]) for name in names})
+    return sampler.worst_group({name: float(row[name]) for name in names})
 
 
 def share_worst_in_ell(read: Read) -> dict[str, Value]:
@@ -249,6 +272,18 @@ def share_worst_in_ell(read: Read) -> dict[str, Value]:
     kept = {family: {seed: share for seed, share in by_seed.items() if finite[family][seed] > 0}
             for family, by_seed in in_ell.items()}
     return _over_seeds({family: by_seed for family, by_seed in kept.items() if by_seed})
+
+
+def worst_group_remark(read: Read) -> str:
+    """The chance level of `share_worst_in_ell`, and how many of AA's fits lack a finite R-hat."""
+    finite = [[math.isfinite(float(row[f"r_hat_max_{group}"])) for group in sampler.GROUPS]
+              for row in read("sampler_per_fit") if row["family"] in common.FAMILIES and row["method"] == AA]
+    lacking = (f"of AA's {len(finite)} fits a share of {np.mean([not any(fit) for fit in finite]):.3f} has no "
+               f"finite R-hat in any group, which lowers this share, and "
+               f"{np.mean([not all(fit) for fit in finite]):.3f} lacks one in some group; " if finite else "")
+    return ("100 of the 203 monitored statistics are lengthscales, so if all mixed equally badly the first "
+            f"share would be about 0.49; {lacking}this locates the group that mixes worst and does not show that "
+            "undetermined directions cause the failure")
 
 
 def fits_ok(table: str, **where) -> Callable[[Read], str]:
@@ -334,11 +369,25 @@ def sobol_fits_remark(read: Read) -> str:
             f"the convergence check: {shares}")
 
 
-def size_difference(read: Read) -> dict[str, Value]:
+def size_difference(read: Read, method: str = AA) -> dict[str, Value]:
     return {"aligned10 minus aligned3": Value(float(row["difference"]),
                                               min(int(row["n_aligned3"]), int(row["n_aligned10"])))
             for row in read("size_contrast")
-            if (row["kind"], row["method"], row["t"]) == ("size", AA, str(LAST))}
+            if (row["kind"], row["method"], row["t"]) == ("size", method, str(LAST))}
+
+
+def size_remark(read: Read) -> str:
+    """What the difference of the two families cannot show, and the numbers to read it against."""
+    random = [f"{value.median:.3f} (smallest n_seeds {value.n_seeds})"
+              for value in size_difference(read, "sobol").values()]
+    gaps = {row["family"]: _value(row) for row in read("size_contrast")
+            if (row["kind"], row["method"], row["t"]) == ("oracle_gap", AA, str(LAST))}
+    paired = ", ".join(
+        f"{family} {gap.median:.3f} [{gap.low:.3f}, {gap.high:.3f}] (n_seeds {gap.n_seeds})"
+        if (gap := gaps.get(family)) else f"{family} absent" for family in ("aligned3", "aligned10"))
+    return ("every run has D = 100, so the dependence on d was not varied, and the first readout holds for any "
+            f"method on a harder problem: the same difference for sobol {random[0] if random else 'absent'}; "
+            f"AA's log10 regret minus that of oracle_S, paired over seeds: {paired}")
 
 
 def _lengthscale(read: Read, group: str, quantity: str) -> dict[str, Value]:
@@ -355,6 +404,22 @@ def contraction_gap(read: Read) -> dict[str, Value]:
                     _lengthscale(read, "inactive", "contraction"), operator.sub)
 
 
+def lengthscale_remark(read: Read) -> str:
+    """What tells a chain that never moved from one that the data contracted, and the readouts on the model's
+    own inactive set. Neither is a condition."""
+    def number(group: str, quantity: str) -> str:
+        medians = [value.median for value in _lengthscale(read, group, quantity).values()]
+        return f"{np.median(medians):.3f}" if medians else "absent"
+    spreads = [value.median for value in _lengthscale(read, "inactive", "within_sd").values()]
+    within = (f"median {np.median(spreads):.3f}, {min(spreads):.3f} to {max(spreads):.3f} over {len(spreads)} "
+              "families" if spreads else "absent")
+    return (f"within_sd of the inactive kernel_ell {within}, against the prior's 1.5: a chain that stayed near "
+            "its starting values pools to their distribution, uniform on (-2, 2) in the log, and not to the "
+            "prior, a contraction of about 0.39 that the data did not cause; contraction and ks of kernel_ell on "
+            f"model_inactive {number('model_inactive', 'contraction')} and {number('model_inactive', 'ks')}, on "
+            f"the objective's inactive set {number('inactive', 'contraction')} and {number('inactive', 'ks')}")
+
+
 def visited(quantity: str, total: Callable[[int], float]) -> Callable[[Read], dict[str, Value]]:
     """The visited share of the `total(2|S|)` faces or vertices."""
     return lambda read: {family: _value(row, total(int(row["n_faces"])))
@@ -365,11 +430,11 @@ def share_moved(read: Read, table: str = "acq_by_group") -> dict[str, Value]:
     return summarized(table, group="inactive", quantity="share_moved", t="all")(read)
 
 
-def gradient_ratio(read: Read, table: str = "acq_by_group") -> dict[str, Value]:
-    """AA over PA, on the families where PA's gradient is above 0."""
-    of_aa, of_pa = (summarized(table, group="active", quantity="grad_start", method=method, t="all")(read)
-                    for method in (AA, PA))
-    return _combine(of_aa, {family: value for family, value in of_pa.items() if value.median > 0},
+def gradient_ratio(read: Read, table: str = "acq_by_group", other: str = PL) -> dict[str, Value]:
+    """AA over `other`, on the families where the gradient of `other` is above 0."""
+    of_aa, of_other = (summarized(table, group="active", quantity="grad_start", method=method, t="all")(read)
+                       for method in (AA, other))
+    return _combine(of_aa, {family: value for family, value in of_other.items() if value.median > 0},
                     operator.truediv)
 
 
@@ -384,19 +449,25 @@ def replay_shares(read: Read) -> list[dict[str, str]]:
                 for flag in ("reproduced", "reproduced_any")}} for method, rows in by_method.items()]
 
 
+def _quoted(values: dict[str, Value]) -> str:
+    """A number that decides nothing, with the families and the seeds behind it."""
+    if not values:
+        return "none"
+    return (f"{np.median([value.median for value in values.values()]):.3f} ({len(values)} families, smallest "
+            f"n_seeds {min(value.n_seeds for value in values.values())})")
+
+
 def replay_remark(number: Callable[..., dict[str, Value]]) -> Callable[[Read], str]:
     """`number` over the reproduced replays alone, and how many of AA's replays those are."""
     def text(read: Read) -> str:
         try:
-            values = number(read, "acq_by_group_reproduced").values()
+            values = number(read, "acq_by_group_reproduced")
         except FileNotFoundError:  # as `acq_tables.py` leaves it when no replay is reproduced
-            values = ()
-        alone = (f"{np.median([value.median for value in values]):.3f} ({len(values)} families, smallest "
-                 f"n_seeds {min(value.n_seeds for value in values)})" if values else "none")
+            values = {}
         shares = "".join(f"of AA's {row['replays']} replays {row['reproduced']} reproduced and "
                          f"{row['reproduced_any']} with some restart at the stored query; "
                          for row in replay_shares(read) if row["method"] == AA)
-        return (f"over the reproduced replays alone {alone}; {shares}"
+        return (f"over the reproduced replays alone {_quoted(values)}; {shares}"
                 f"{fits_ok('acq_by_group', group='all', t='all')(read)}")
     return text
 
@@ -406,6 +477,13 @@ def flat_remark(read: Read) -> str:
     values = summarized("acq_by_group", group="inactive", quantity="share_moved_to_bound", t="all")(read)
     share = f"{np.median([value.median for value in values.values()]):.3f}" if values else "absent"
     return f"share of them moved onto a bound {share}; {replay_remark(share_moved)(read)}"
+
+
+def act_remark(read: Read) -> str:
+    """The ratio over the two other product kernels, which are no condition, before `replay_remark`."""
+    others = ", ".join(f"over {name} {_quoted(gradient_ratio(read, other=method))}"
+                       for name, method in (("PA", PA), ("dsp_map", DSP)))
+    return f"the same ratio {others}; {replay_remark(gradient_ratio)(read)}"
 
 
 # --- the rules ---
@@ -424,7 +502,8 @@ CLAIMS = (
            Readout(_RATIO, largest_infogain_ratio,
                    Condition("below", (0.5,)), Condition("at least", (0.5,)))),
           contradicted_if=all,
-          remark=lambda read: f"{grid_coverage(read)}; {fits_ok('infogain_by_t')(read)}"),
+          remark=lambda read: f"{size_remark(read)}; {grid_coverage(read)}; "
+                              f"{fits_ok('infogain_by_t')(read)}"),
     Claim("HP-K", "The kernel matrix stays far from diagonal in any dimension.",
           "infogain_by_t", "infogain_ratio",
           (Readout(_RATIO, largest_infogain_ratio,
@@ -444,9 +523,9 @@ CLAIMS = (
                     "distance-based kernel.",
           "acq_by_group (Tier B)", "gradient_vs_relevance (Tier B)",
           (Readout("acquisition gradient per active coordinate at the starts, mean over the replayed t, "
-                   "AA over PA",
+                   "AA over PL",
                    gradient_ratio, Condition("at least", (2.0,)), Condition("at most", (1.0,))),),
-          remark=replay_remark(gradient_ratio)),
+          remark=act_remark),
     Claim("UD-ell", "The lengthscale of an inactive coordinate is determined by its prior alone.",
           "contraction_by_t", "contraction",
           (Readout(f"contraction of the inactive kernel_ell at t = {LAST}",
@@ -456,8 +535,8 @@ CLAIMS = (
                    Condition("below", (0.10,))),
            Readout("active minus inactive contraction", contraction_gap,
                    Condition("at least", (0.20,)))),
-          remark=lambda read: fits_ok("contraction_by_t", site="kernel_ell", group="inactive")(read)
-          + sobol_fits_remark(read)),
+          remark=lambda read: f"{lengthscale_remark(read)}; "
+          + fits_ok("contraction_by_t", site="kernel_ell", group="inactive")(read) + sobol_fits_remark(read)),
     Claim("UD-prior", "The hyperprior is a modeling assumption.", POINTER,
           "none (the thesis's fig:exp-twin-over-t)"),
     Claim("UD-samp", "Directions that the data leave undetermined are demanding for the sampler.",
@@ -465,8 +544,7 @@ CLAIMS = (
           (Readout("share of a run's fits whose largest finite R-hat is a lengthscale's", share_worst_in_ell,
                    Condition("at least", (0.5,)), Condition("at most", (0.2,))),
            replace(_EXCLUDED, fails=None)),
-          remark=lambda read: "this locates the group that mixes worst and does not show that "
-                              "undetermined directions cause the failure"),
+          remark=worst_group_remark),
     Claim("BD-act", "The active coordinates have a preference for the boundary, present already in the "
                     "prior.",
           "boundary_per_run", "boundary_by_iteration",
@@ -488,8 +566,11 @@ CLAIMS = (
            Readout("share of the 2^|S| vertices visited",
                    visited("vertices_visited", lambda n_faces: 2.0 ** (n_faces // 2)),
                    Condition("at most", (0.5,)), Condition("above", (0.5,)))),
-          remark=lambda read: "with |S| = 10 the vertex condition cannot fail (180 queries, 1024 "
-                              "vertices)"),
+          remark=lambda read: "with |S| = 10 (aligned10) the vertex condition cannot fail (180 queries, 1024 "
+                              "vertices), and elsewhere it fails only from more than 16 distinct vertices for "
+                              "|S| = 5 (interaction_g*), 32 for |S| = 6 (anti_aligned) and 128 for |S| = 8 "
+                              "(decoupled) among the 180 queries, so in every family but aligned3 the verdict "
+                              "rests mostly on the faces"),
     Claim("EXPL", "The search is local in the active coordinates and like random search in the inactive "
                   "ones.",
           "otsd_by_t", "otsd_ratio",
@@ -509,9 +590,8 @@ def judge(claim: Claim, read: Read) -> tuple[dict[str, str], list[tuple[Readout,
            "note": NOTE}
     try:
         if claim.table == POINTER:
-            return {**row, "verdict": "supported", "value": read(POINTER)[0]["snapshot"],
-                    "readout": "the comparison of the half-Cauchy with the R2-D2 prior exists; no "
-                               "family is read, so no n_seeds"}, []
+            return {**row, "value": read(POINTER)[0]["snapshot"],
+                    "readout": "tested by the existing comparison of the two priors, not judged here"}, []
         found = [(readout, readout.read(read)) for readout in claim.readouts]
         remark = [claim.remark(read)] if claim.remark else []
     except FileNotFoundError:
@@ -533,7 +613,7 @@ def judge(claim: Claim, read: Read) -> tuple[dict[str, str], list[tuple[Readout,
     row["readout"] = "; ".join([*texts, *remark, seeds])
     numbers = [[value.median for value in values.values()] for _, values in found]
     row["value"] = "; ".join(f"{np.median(m):.3f}" if m else "none" for m in numbers)
-    row["interval"] = "; ".join(f"{min(m):.3f} to {max(m):.3f}" if m else "none" for m in numbers)
+    row["interval"] = "; ".join(f"{min(m):.3f} to {max(m):.3f}" if len(m) > 1 else "none" for m in numbers)
     if all(held):
         row["verdict"] = "supported"
     elif claim.contradicted_if(failed):
@@ -561,10 +641,16 @@ verdict below alters a preregistered conclusion, and no p-value is confirmatory.
 VERDICTS = """
 ## Verdicts
 
-The rules stand in the docstring of `report.py` and were fixed before these tables were made. They read
-the cell AA (`additive-amplitude`) on the synthetic families, and need at least 6 of the 8. `value` is
-the median of the families' medians over seeds and `interval` the range of those medians, one entry per
-part of the readout; the intervals over seeds are in the table per family below. The rules do not ask
+The rules stand in the docstring of `report.py` and were fixed before these tables were made, with one
+exception: the comparator of AQ-act was changed from PA to PL on 2026-12-22, after a whole-branch review
+found that PA's kernel is not distance-based. At that time replay records existed for one objective
+(aligned3, seed 0, two iterations, from smoke jobs) and for no other, and no full Tier B table had been
+made. That review moved no threshold. It also left UD-prior unjudged, which reads no number and until then
+was called supported wherever its pointer existed.
+
+The rules read the cell AA (`additive-amplitude`) on the synthetic families, and need at least 6 of the 8.
+`value` is the median of the families' medians over seeds and `interval` the range of those medians, one
+entry per part of the readout, or "none" for a single number; the intervals over seeds are in the table per family below. The rules do not ask
 for a number of seeds, so each readout ends with the smallest one it used. That every fit of AA is
 excluded (HP-S, and one of the two conditions of UD-samp), and that inactive coordinates sit at the
 bounds in some runs (BD-inact), was known when the rules were written.
@@ -610,8 +696,9 @@ SECTIONS = (
             "cell's own local scales, so a contraction of those scales would measure the selection. The "
             "lengthscale cells therefore have no contraction there."),
     Section("The R2-D2 prior (A5)", (), (),
-            "The comparison of the priors exists and is not repeated here; `tables/r2d2_pointer.json` "
-            "names its files."),
+            "The comparison of the half-Cauchy with the R2-D2 prior is neither repeated nor judged here. Where it "
+            "was found, `tables/r2d2_pointer.json` names its files; without that file, UD-prior reads \"table "
+            "missing\"."),
     Section("Regret and problem size (A6)", ("regret", "size_contrast"), ("regret_vs_size",),
             "Equal seeds of aligned3 and aligned10 are different functions, so that contrast is unpaired, "
             "and the families differ in more than the number of active coordinates. The p-values are not "
@@ -768,7 +855,7 @@ def write_report(out: Path, repo: Path) -> None:
     (out / "REPORT.md").write_text(
         report_text(out.name, verdicts, [pair for _, pairs in judged for pair in pairs], read))
     (out / "summary.json").write_text(json.dumps({
-        "stamp": out.name, "git_head": git_head(repo),
+        "stamp": out.name, "report_git_head": git_head(repo),
         "python": sys.version.split()[0], "numpy": np.__version__,
         "inventory": inventory_counts(_optional(read, "inventory")),
         "crosschecks": crosscheck_counts(crosschecks(read)),

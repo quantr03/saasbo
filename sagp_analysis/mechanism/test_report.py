@@ -15,7 +15,8 @@ sys.path[:0] = [str(REPO), str(HERE)]
 import common  # noqa: E402
 import report  # noqa: E402
 
-AA, PA = "additive-amplitude", "product-amplitude"
+AA, PA, PL = "additive-amplitude", "product-amplitude", "product-lengthscale"
+DSP = "dsp_map"
 D1 = ["SC", "HP-K", "HP-S", "AQ-flat", "AQ-act", "UD-ell", "UD-prior", "UD-samp",
       "BD-act", "BD-inact", "BD-faces", "EXPL"]
 LAST = 199
@@ -60,6 +61,8 @@ def write_shares(tables, group, by_family):
 
 
 def write_contraction(tables, inactive, ks, active):
+    """`contraction_by_t`; the within_sd of the inactive group is 0.4 on the first family and 1.2 on the rest,
+    and on the model's own inactive set the contraction is 0.07 and the ks 0.08."""
     rows = []
     for family in common.FAMILIES:
         for method in (AA, PA):
@@ -67,6 +70,10 @@ def write_contraction(tables, inactive, ks, active):
                 own = method == AA and t == LAST  # the other rows would reverse the verdict
                 for group, quantity, value in (("inactive", "contraction", inactive[family]),
                                                ("inactive", "ks", ks[family]),
+                                               ("inactive", "within_sd", split(0.4, 1, 1.2)[family]),
+                                               ("active", "within_sd", 9.0),
+                                               ("model_inactive", "contraction", 0.07),
+                                               ("model_inactive", "ks", 0.08),
                                                ("active", "contraction", active[family])):
                     rows.append(({"family": family, "method": method, "group": group,
                                   "site": "kernel_ell", "t": t, "quantity": quantity},
@@ -107,8 +114,38 @@ def test_ud_ell_needs_contraction_and_ks_on_the_same_families(tables):
     assert judge(tables, "UD-ell")["verdict"] == "not determined"
 
 
+@pytest.mark.parametrize("inactive, verdict", [(0.05, "supported"), (0.4, "contradicted")])
+def test_ud_ell_quotes_what_tells_a_stuck_chain_from_a_contracted_one(tables, inactive, verdict):
+    write_contraction(tables, split(inactive, 8, 0), split(0.05, 8, 0), split(0.9, 8, 0))
+    row = judge(tables, "UD-ell")
+    assert row["verdict"] == verdict
+    assert ("within_sd of the inactive kernel_ell median 1.200, 0.400 to 1.200 over 8 families, against the "
+            "prior's 1.5") in row["readout"]
+    assert "uniform on (-2, 2) in the log" in row["readout"] and "about 0.39" in row["readout"]
+
+
+def test_ud_ell_quotes_the_models_own_inactive_set(tables):
+    write_contraction(tables, split(0.05, 8, 0), split(0.04, 8, 0), split(0.9, 8, 0))
+    row = judge(tables, "UD-ell")
+    assert ("contraction and ks of kernel_ell on model_inactive 0.070 and 0.080, on the objective's inactive "
+            "set 0.050 and 0.040") in row["readout"]
+    # Neither is a condition: without them the verdict stands, and the readout says so.
+    common.write_csv(tables / "contraction_by_t.csv", [
+        r for r in read(tables / "contraction_by_t.csv")
+        if r["group"] != "model_inactive" and r["quantity"] != "within_sd"])
+    less = judge(tables, "UD-ell")
+    assert (less["verdict"], less["value"]) == (row["verdict"], row["value"]) == ("supported", row["value"])
+    assert "within_sd of the inactive kernel_ell absent" in less["readout"]
+    assert "on model_inactive absent and absent" in less["readout"]
+
+
 def test_a_share_is_weighted_by_iterations_and_taken_over_seeds(tables):
     write_shares(tables, "inactive", split(0.3, 8, 0))
+    # The seeds' shares are 0.3, 0.15 and 0.9: their median is 0.3 and their mean 0.45.
+    factor = {"0": 1.0, "1": 0.5, "2": 3.0}
+    common.write_csv(tables / "boundary_per_run.csv", [
+        {**row, "share": float(row["share"]) * factor[row["seed"]]}
+        for row in read(tables / "boundary_per_run.csv")])
     row = judge(tables, "BD-inact")
     assert (row["value"], row["interval"]) == ("0.300", "0.300 to 0.300")
     assert "on 8 of 8 families" in row["readout"]
@@ -204,7 +241,18 @@ def test_bd_faces(tables, faces, vertices, verdict):
             ({"family": family, "method": AA, "t": t, "quantity": quantity}, value if t == LAST else 0)
             for family in common.FAMILIES for t in (100, LAST)
             for quantity, value in (("faces_visited", faces), ("vertices_visited", vertices))])])
-    assert judge(tables, "BD-faces")["verdict"] == verdict
+    row = judge(tables, "BD-faces")
+    assert row["verdict"] == verdict
+    assert "with |S| = 10 (aligned10) the vertex condition cannot fail" in row["readout"]
+    assert ("more than 16 distinct vertices for |S| = 5 (interaction_g*), 32 for |S| = 6 (anti_aligned) and 128 "
+            "for |S| = 8 (decoupled)") in row["readout"]
+
+
+def test_the_families_have_the_sizes_the_remark_on_bd_faces_names():
+    from synthobj.families import FAMILIES
+    sizes = {family: FAMILIES[family]().n_active for family in common.FAMILIES}
+    assert sizes == {"aligned3": 3, "aligned10": 10, "anti_aligned": 6, "decoupled": 8,
+                     **{family: 5 for family in common.FAMILIES if family.startswith("interaction")}}
 
 
 def write_fits(tables, excluded, in_ell):
@@ -238,6 +286,26 @@ def test_ud_samp_rests_on_where_the_largest_r_hat_sits(tables, excluded, in_ell,
     row = judge(tables, "UD-samp")
     assert row["verdict"] == verdict
     assert "does not show that undetermined directions cause the failure" in row["readout"]
+
+
+def test_ud_samp_states_the_chance_level_and_the_fits_without_a_finite_r_hat(tables):
+    write_fits(tables, 1.0, split(0.5, 8, 0))
+    rows = read(tables / "sampler_per_fit.csv")
+    for row in rows:
+        row["r_hat_max_global"] = 1.2
+        if row["method"] == PA:
+            row.update(r_hat_max_native="nan", r_hat_max_ell="nan", r_hat_max_global="nan")  # not to be counted
+        elif (row["seed"], row["t"]) == ("0", "9"):
+            row.update(r_hat_max_native="nan", r_hat_max_ell="nan", r_hat_max_global="nan")
+        elif (row["seed"], row["t"]) == ("1", "9"):
+            row["r_hat_max_native"] = "nan"
+    common.write_csv(tables / "sampler_per_fit.csv", rows)
+    row = judge(tables, "UD-samp")
+    assert row["verdict"] == "supported"
+    assert "100 of the 203 monitored statistics are lengthscales" in row["readout"]
+    assert "0.49" in row["readout"]
+    assert ("of AA's 160 fits a share of 0.050 has no finite R-hat in any group, which lowers this share, and "
+            "0.100 lacks one in some group") in row["readout"]
 
 
 def test_a_run_without_any_finite_r_hat_does_not_count_for_ud_samp(tables):
@@ -329,7 +397,12 @@ def write_size(tables, difference):
     common.write_csv(tables / "size_contrast.csv", [
         *({"kind": "size", "method": AA, "t": t, "difference": value, "n_aligned3": 10, "n_aligned10": 9}
           for t, value in ((100, 0.2), (LAST, difference))),
-        {"kind": "oracle_gap", "family": "aligned3", "method": AA, "t": LAST, "median": 9.0}])
+        {"kind": "size", "method": "sobol", "t": LAST, "difference": 0.25, "n_aligned3": 8, "n_aligned10": 7},
+        {"kind": "size", "method": "sobol", "t": 100, "difference": 9.0, "n_aligned3": 8, "n_aligned10": 7},
+        *({"kind": "oracle_gap", "family": family, "method": method, "t": t,
+           "median": median if (method, t) == (AA, LAST) else 9.0, "low": -0.5, "high": 1.5, "n_seeds": 10}
+          for family, median in (("aligned3", 0.125), ("aligned10", 0.75)) for method in (AA, "sobol")
+          for t in (100, LAST))])
 
 
 @pytest.mark.parametrize("difference, ratio, verdict", [
@@ -341,6 +414,32 @@ def test_sc_needs_both_parts(tables, difference, ratio, verdict):
     write_size(tables, difference)
     row = judge(tables, "SC")
     assert row["verdict"] == verdict and "smallest n_seeds 9" in row["readout"]
+    assert row["interval"].split("; ")[0] == "none"  # one contrast has no range
+    assert row["interval"].split("; ")[1] == f"{ratio:.3f} to {ratio:.3f}"
+
+
+def test_sc_says_that_the_dimension_was_not_varied(tables):
+    write_infogain(tables, 0.4)
+    write_size(tables, 0.3)
+    text = judge(tables, "SC")["readout"]
+    assert "every run has D = 100, so the dependence on d was not varied" in text
+    assert "holds for any method on a harder problem" in text
+    assert "the same difference for sobol 0.250 (smallest n_seeds 7)" in text
+    assert ("AA's log10 regret minus that of oracle_S, paired over seeds: aligned3 0.125 [-0.500, 1.500] (n_seeds "
+            "10), aligned10 0.750 [-0.500, 1.500] (n_seeds 10)") in text
+    assert "9.0" not in text
+
+
+def test_sc_is_judged_without_the_quoted_contrasts(tables):
+    write_infogain(tables, 0.4)
+    write_size(tables, 0.3)
+    # As the table is without sobol and oracle_S runs: it then has no column `family`.
+    common.write_csv(tables / "size_contrast.csv", [
+        {k: v for k, v in row.items() if k not in ("family", "median", "low", "high", "n_seeds")}
+        for row in read(tables / "size_contrast.csv") if (row["kind"], row["method"]) == ("size", AA)])
+    row = judge(tables, "SC")
+    assert row["verdict"] == "supported"
+    assert "for sobol absent" in row["readout"] and "aligned3 absent, aligned10 absent" in row["readout"]
 
 
 @pytest.mark.parametrize("active, inactive, verdict", [
@@ -358,14 +457,15 @@ def test_expl(tables, active, inactive, verdict):
 
 def write_acq(tables, moved, gradient, name="acq_by_group", families=common.FAMILIES, n_seeds=10):
     """The replay table: AA moves the share `moved` of the inactive coordinates, and its gradient per active
-    coordinate is `gradient` times PA's, both at t = all. The rows at t = 199 and of the other group would
-    reverse a verdict."""
+    coordinate is `gradient` times that of PL, both at t = all. The rows at t = 199 and of the other group
+    would reverse a verdict, and so would PA and dsp_map, whose gradients are 2 and 1/2 times that of AA."""
     rows = []
     for family in families:
-        for method in (AA, PA):
+        for method in (AA, PL, PA, DSP):
             for t in (LAST, "all"):
                 own = t == "all"
-                active = 3.0 * (gradient if method == AA else 1.0) if own else 3.0 / (gradient or 1.0)
+                own_gradient = {AA: gradient, PL: 1.0, PA: 2 * gradient, DSP: gradient / 2}[method]
+                active = 3.0 * own_gradient if own else 3.0 / (gradient or 1.0)
                 for group, quantity, value in (
                         ("inactive", "share_moved", moved if method == AA and own else 0.6 - moved),
                         ("inactive", "share_moved_to_bound", 0.04 if method == AA and own else 0.9),
@@ -399,6 +499,25 @@ def test_the_rules_on_the_replays_read_the_mean_over_t(tables, moved, gradient, 
     assert (row["verdict"], row["value"]) == (act, f"{gradient:.3f}")
 
 
+def test_aq_act_reads_the_distance_based_kernel_and_quotes_the_others(tables):
+    write_acq(tables, 0.05, 2.0)
+    rows = [row for row in read(tables / "acq_by_group.csv")
+            if (row["method"], row["family"]) != (DSP, "decoupled")]
+    for row in rows:
+        if row["method"] == PA:
+            row["n_seeds"] = 6
+    common.write_csv(tables / "acq_by_group.csv", rows)
+    row = judge(tables, "AQ-act")
+    assert (row["verdict"], row["value"]) == ("supported", "2.000")
+    assert "AA over PL" in row["readout"]
+    assert ("the same ratio over PA 0.500 (8 families, smallest n_seeds 6), over dsp_map 2.000 (7 families, "
+            "smallest n_seeds 10)") in row["readout"]
+    assert row["readout"].endswith("smallest n_seeds 10")  # of the numbers the rule reads
+    common.write_csv(tables / "acq_by_group.csv", [r for r in rows if r["method"] in (AA, PL)])
+    row = judge(tables, "AQ-act")
+    assert row["verdict"] == "supported" and "over PA none, over dsp_map none" in row["readout"]
+
+
 @pytest.mark.parametrize("name, value", [("AQ-flat", "0.080"), ("AQ-act", "1.700")])
 def test_a_replay_claim_quotes_the_reproduced_replays_without_resting_on_them(tables, name, value):
     write_acq(tables, 0.05, 2.0)
@@ -428,16 +547,17 @@ def test_aq_flat_remarks_the_share_moved_onto_a_bound(tables):
 def test_aq_act_without_a_denominator_is_not_determined(tables, denominator):
     common.write_csv(tables / "acq_by_group.csv", summary([
         ({"family": family, "method": method, "group": "active", "t": "all", "quantity": "grad_start"}, value)
-        for family in common.FAMILIES for method, value in ((AA, 3.0), (PA, denominator))
+        for family in common.FAMILIES for method, value in ((AA, 3.0), (PA, 1.0), (PL, denominator))
         if value is not None]))
     row = judge(tables, "AQ-act")
     assert (row["verdict"], row["value"]) == ("not determined", "none")
 
 
-def test_ud_prior_points_to_the_existing_analysis(tables):
+def test_ud_prior_points_to_the_existing_analysis_and_is_not_judged(tables):
     (tables / "r2d2_pointer.json").write_text(json.dumps({"snapshot": "sagp_analysis/r2d2/x"}))
     row = judge(tables, "UD-prior")
-    assert (row["verdict"], row["value"]) == ("supported", "sagp_analysis/r2d2/x")
+    assert (row["verdict"], row["value"], row["interval"]) == ("not determined", "sagp_analysis/r2d2/x", "")
+    assert row["readout"] == "tested by the existing comparison of the two priors, not judged here"
 
 
 # --- all claims ---
@@ -503,9 +623,15 @@ def test_the_three_files(tables):
     assert r"a\|b" in text and "damaged file" in text
     assert "A note on shares." in text and "A note on something new." in text
     assert "posterior" not in text.replace("not a posterior", "")
+    for told in (report.__doc__, text):  # what was changed after the rules were fixed, and what was seen then
+        told = " ".join(told.split())
+        assert "fixed before" in told and "with one exception" in told and "from PA to PL on 2026-12-22" in told
+        assert "aligned3, seed 0, two iterations" in told and "no full Tier B table had been made" in told
+        assert "UD-prior" in told and "no threshold" in told
+    assert "Where it was found, `tables/r2d2_pointer.json` names its files" in " ".join(text.split())
 
     found = json.loads((out / "summary.json").read_text())
-    assert found["stamp"] == out.name and len(found["git_head"]) == 40
+    assert found["stamp"] == out.name and len(found["report_git_head"]) == 40 and "git_head" not in found
     assert found["crosschecks"] == {"passed": 1, "failed": 1, "not_applicable": 1}
     assert found["inventory"]["synthetic"] == {"expected": 2, "found": 2, "complete": 1}
     assert found["inventory"]["bencher"] == {"expected": 1, "found": 1, "complete": 1}

@@ -155,7 +155,8 @@ The tests read only the tree that `fixture.build` writes under pytest's temporar
     python sagp_analysis/mechanism/figures.py O                  # needs pandas and matplotlib
 
 - `report.py` writes `O/verdicts.csv` (one row per claim of Section 4.9), `O/REPORT.md` and
-  `O/summary.json`. Its docstring states every rule, fixed before the tables of the stored runs were made.
+  `O/summary.json`. Its docstring states every rule. They were fixed before the tables of the stored runs
+  were made, with one exception that the docstring names, the comparator of AQ-act.
 - `figures.py` writes `O/figures/<name>.png` and `.pdf`. A figure whose table is absent is skipped with a
   printed line.
 

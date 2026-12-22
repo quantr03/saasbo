@@ -118,8 +118,10 @@ def contraction_rows(
     (by default `common.T_GRID`) within the run's BO rows pools the fits t-2 .. t+2 that exist,
     their draws and the group's coordinates, because one fit keeps 16 draws. The columns are those
     of `pooled_stats`, and `within_sd`, the median over fits and coordinates of the standard
-    deviation over one fit's draws: it is small for a chain that is stuck at a prior-like value per
-    coordinate, which pools to the prior just as a chain that explores it does. `n_fits` counts the
+    deviation over one fit's draws: it is small for a chain that is stuck, which the pooled columns alone
+    do not show. NUTS starts uniformly on (-2, 2) in the log of these sites, so chains that never left
+    their starting values pool to that distribution and not to the prior: for `kernel_ell`, whose prior has
+    a standard deviation of 1.5, a contraction of about 0.39 without any data. `n_fits` counts the
     fits that gave values and `share_fits_ok` is the share of them that passed the convergence
     check. With `only_ok`, only the fits of iterations whose status is `ok` are pooled, so that share
     is 1, and a window without one has no row.
