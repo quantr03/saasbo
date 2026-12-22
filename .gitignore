@@ -9,6 +9,7 @@ runs/
 runs_r2d2/
 runs_replay/
 runs_smoke/
+runs_mech/
 sagp_analysis/r2d2-replay/
 # outputs of an R2-D2 analysis run, written into its snapshot directory (commit with git add -f)
 sagp_analysis/r2d2/*/venv/
