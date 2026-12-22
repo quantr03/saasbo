@@ -110,7 +110,7 @@ def _within_sd(fits: list[np.ndarray]) -> float:
 
 def contraction_rows(
     run: common.Run, groups: dict[str, np.ndarray], prior: dict[str, np.ndarray],
-    ts: Iterable[int] | None = None,
+    ts: Iterable[int] | None = None, only_ok: bool = False,
 ) -> list[dict]:
     """Per grid point, group and site of `PRIOR_LOG_SD`, the draws against `prior`, on the log scale.
 
@@ -121,7 +121,8 @@ def contraction_rows(
     deviation over one fit's draws: it is small for a chain that is stuck at a prior-like value per
     coordinate, which pools to the prior just as a chain that explores it does. `n_fits` counts the
     fits that gave values and `share_fits_ok` is the share of them that passed the convergence
-    check.
+    check. With `only_ok`, only the fits of iterations whose status is `ok` are pooled, so that share
+    is 1, and a window without one has no row.
 
     The local scales `_a_sq` and `_kernel_inv_length_sq` are to be read only on groups that were not
     defined from the same draws, such as the true split. `model_active` and `model_inactive` threshold
@@ -138,6 +139,8 @@ def contraction_rows(
         pools: dict[tuple[str, str], list[np.ndarray]] = {}
         passed: dict[tuple[str, str], list[bool]] = {}
         for s in range(max(run.n_init, t - HALF_WINDOW), min(last, t + HALF_WINDOW) + 1):
+            if only_ok and _status(run, s) != "ok":
+                continue
             draws = common.load_draws(run, s) or {}
             for site in log_prior.keys() & draws.keys():
                 for name, values in _by_group(run, groups, s, np.log(draws[site])):

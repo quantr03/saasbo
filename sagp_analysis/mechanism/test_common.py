@@ -193,6 +193,14 @@ def test_inventory_counts_missing(root, tmp_path):
     assert reasons[0] == reasons[3] == reasons[4] == reasons[6] == ""
 
 
+def test_inventory_counts_the_rows_of_an_unreadable_coords_file(root, tmp_path):
+    root = shutil.copytree(root, tmp_path / "runs")
+    path = root / "aligned3" / AA / "seed00" / "coords.csv"
+    path.write_bytes(path.read_bytes().replace(b"0.9375", b"\xff\xfe"))  # not UTF-8
+    (row,) = common.inventory(root, ("aligned3",), (AA,), (0,))
+    assert row["n_coords_rows"] == 30
+
+
 # --- the draws ---
 
 

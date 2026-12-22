@@ -10,8 +10,7 @@ that is, or lies in, a runs root (`common.guard_out`). The inputs are the copies
 
 ## Modules
 
-`kernel_dim.py`, `sobol_fits.py`, `ell_profile.py`, `acq_tables.py`, `figures.py` and `report.py` are
-planned and do not exist yet.
+`kernel_dim.py`, `sobol_fits.py`, `ell_profile.py` and `acq_tables.py` are planned and do not exist yet.
 
 | file | content |
 |---|---|
@@ -37,18 +36,18 @@ Table code uses numpy, scipy and the standard library; `prior_draws.py` and `inf
 
     python sagp_analysis/mechanism/tier_a.py tables   --runs R --out O --repo P (--family F | --bench-task T) [--smoke]
     python sagp_analysis/mechanism/tier_a.py infogain --runs R --out O --repo P  --family F                   [--smoke]
-    python sagp_analysis/mechanism/tier_a.py merge    --out O --repo P [--runs R ...]
+    python sagp_analysis/mechanism/tier_a.py merge    --runs R [R ...] --out O --repo P
 
 - `tables` writes every table but the information gain for one objective family or Bencher task, to
   `O/parts/<table>__<family or task>.csv`. `infogain` does the same for the information gain, whose
   checks go to `crosschecks__<family>__infogain.csv`, so the two may run at the same time.
 - `merge` concatenates the parts into `O/tables/<table>.csv` and adds `sampler_all_fits`,
-  `size_contrast`, `r2d2_pointer.json` and the checks that need all families. It reads no run; give it
-  `--runs` to have `O` checked against those roots.
+  `size_contrast`, `r2d2_pointer.json` and the checks that need all families. It reads no run, but needs
+  `--runs` with every root of stored runs, against which `O` is checked.
 - `--smoke` takes seed 0 of `additive-amplitude`, `sobol` and `dsp_map`, and for `infogain` of
-  `additive-amplitude` at t = 20, 100 and 199. `--repo` is the repository root.
+  `additive-amplitude` and `product-amplitude` at t = 20, 100 and 199. `--repo` is the repository root.
 
-`tables/notes.csv` says what each table holds and how far it can be read (`NOTES` in `tier_a.py`). Three
+`tables/notes.csv` says what each table holds and how far it can be read (`NOTES` in `tier_a.py`). Four
 points matter throughout:
 
 - The dominant/secondary split of a Bencher task is defined from where the best points of `dsp_map` sit
@@ -57,9 +56,14 @@ points matter throughout:
 - The local scales are compared with their prior only on groups that were not defined from the same
   draws. On `model_active` and `model_inactive` the contraction covers `kernel_ell` alone, so the
   lengthscale cells have no contraction there.
+- `contraction_by_t_okfits` and `infogain_by_t_okfits` repeat those tables on the fits that passed the
+  convergence check. On the synthetic families the amplitude cells pass in none of their fits, so
+  they have no rows there.
 - A table that would have no rows is not written. A run that is absent, unfinished or damaged is left
   out, and `inventory` gives the reason; so does the row of a cell's run whose prior settings differ
-  from those of `prior_draws.py`, which is left out of the contraction only.
+  from those of `prior_draws.py`, which is left out of the contraction only. A run whose draws or
+  `coords.csv` turn out damaged while its rows are computed is left out of every table as well, and is
+  counted by the check `runs_failed`.
 
 A cross-check never stops a job. In `crosschecks`, `passed` is 1, 0, or empty where the check does not
 apply, for example because the merge does not cover all families.

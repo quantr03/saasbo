@@ -101,6 +101,14 @@ def edit_rows(run_dir, change):
         writer.writerows(rows)
 
 
+def set_statuses(run_dir, statuses):
+    """Set the status of every BO iteration, in `iterations.csv` and in the checkpoint."""
+    edit_rows(run_dir, lambda rows: [r.update(status=s) for r, s in zip(rows, statuses, strict=True)])
+    with np.load(run_dir / "checkpoint.npz") as data:
+        arrays = {k: data[k] for k in data.files}
+    np.savez(run_dir / "checkpoint.npz", **{**arrays, "statuses": np.array(statuses)})
+
+
 # --- the command line ---
 
 
@@ -121,6 +129,17 @@ def test_the_grids_default_to_the_shared_constants():
     grid = tier_a.Grid()
     assert (grid.ts, grid.bins, grid.design_t, grid.check_t) == (common.T_GRID, common.T_BINS, 19, 100)
     assert (grid.smoke_ts, grid.sampler_bins) == ((20, 100, 199), (20, 20))
+
+
+def test_merge_needs_a_root_of_runs(root, out, tmp_path):
+    with pytest.raises(SystemExit):
+        tier_a.main(["merge", "--out", str(out), "--repo", str(REPO)])
+    with pytest.raises(ValueError, match="--runs"):
+        tier_a.run_merge(out, REPO, runs=[])
+    # Both spellings guard against every root, not the last one alone.
+    for roots in (["--runs", str(root), str(tmp_path)], ["--runs", str(root), "--runs", str(tmp_path)]):
+        with pytest.raises(ValueError, match="only read"):
+            tier_a.main(["merge", "--out", str(root / "out"), "--repo", str(REPO), *roots])
 
 
 def test_tables_needs_one_scope(tmp_path):
@@ -211,7 +230,8 @@ def test_otsd_ratios_use_the_sobol_run_in_the_methods_own_projection(root):
         mask[3:7] = True  # only the last iteration's mask counts
         mask[7, own] = True
         cases.append(tier_a.Case(runs[method], {}, {"model_active": mask}))
-    table = tier_a.otsd_by_t(cases, tier_a.otsd_rows(cases), GRID)
+    rows = [r for case in cases for r in tier_a.run_rows(case, None, GRID)["otsd"]]
+    table = tier_a.otsd_by_t(cases, rows, GRID)
     for method, own in columns.items():
         (ratio,) = [r["median"] for r in table if (r["method"], r["space"], r["t"], r["quantity"])
                     == (method, "model_active", 7, "ratio_to_sobol")]
@@ -250,7 +270,7 @@ def test_no_local_scale_is_compared_with_its_prior_on_a_model_group(parts):
 
 def test_the_pairs_of_the_objective_give_groups(root):
     run = common.load_run(root / "aligned3" / AA / "seed00")
-    (case,) = tier_a.synthetic_cases([run], REPO, lambda run, repo: (fixture.x_star(0), ((1, 0),)))
+    case = tier_a.synthetic_case(run, REPO, lambda run, repo: (fixture.x_star(0), ((1, 0),)))
     assert np.flatnonzero(case.groups["active_paired"]).tolist() == [1]
     assert np.flatnonzero(case.groups["active_unpaired"]).tolist() == [4]
 
@@ -261,7 +281,8 @@ def test_the_pairs_of_the_objective_give_groups(root):
 def test_crosschecks_on_the_fixture(parts):
     rows = {(r["check"], r["scope"]): r for r in read(parts / "crosschecks__aligned3.csv")}
     assert list(rows) == [
-        ("sobol_exact_share_zero", "aligned3"), ("otsd_shared_design", "aligned3"),
+        ("runs_failed", "aligned3"), ("sobol_exact_share_zero", "aligned3"),
+        ("otsd_shared_design", "aligned3"),
         ("sobol_otsd_norm_below_one", "aligned3"),
         ("native_median_matches_coords", f"aligned3/{AA}/seed00/t5"),
         ("native_median_matches_coords", f"aligned3/{AA}/seed01/t5"),
@@ -297,6 +318,69 @@ def test_a_failed_check_is_a_row_and_not_an_error(root, tmp_path):
     rows = read(tmp_path / "out" / "parts" / "crosschecks__aligned3.csv")
     assert pick(rows, "passed", check="sobol_exact_share_zero") == ["0"]
     assert pick(rows, "value", check="sobol_exact_share_zero") == ["1"]
+
+
+# --- damaged runs ---
+
+
+def truncate_sample(run_dir):
+    path = run_dir / "samples" / "t006.npz"
+    path.write_bytes(path.read_bytes()[:200])
+
+
+def drop_coords_rows(run_dir):
+    path = run_dir / "coords.csv"
+    path.write_text("\n".join(path.read_text().splitlines()[:-2]) + "\n")  # i = 4 and 5 at t = 7
+
+
+@pytest.mark.parametrize("damage, error", [(truncate_sample, "BadZipFile: "),
+                                           (drop_coords_rows, "KeyError: ")])
+def test_a_damaged_run_is_left_out_of_every_part(root, tmp_path, parts, damage, error):
+    root = shutil.copytree(root, tmp_path / "runs")
+    run_dir = root / "aligned3" / DSP / "seed01"
+    damage(run_dir)
+    assert tier_a.main(["tables", "--runs", str(root), "--out", str(tmp_path / "out"), "--repo",
+                        str(REPO), "--family", "aligned3"], labels=labels, grid=GRID) == 0
+    found = tmp_path / "out" / "parts"
+    assert {p.name for p in found.iterdir()} == {
+        p.name for p in parts.glob("*__aligned3.csv") if not p.name.startswith("infogain")}
+
+    (row,) = [r for r in read(found / "inventory__aligned3.csv")
+              if (r["method"], r["seed"]) == (DSP, "1")]
+    assert row["complete"] == "0" and row["found"] == "1"
+    assert row["reason"].startswith(error) and str(run_dir) in row["reason"]
+    for name in ("boundary_per_run", "regret"):
+        rows = read(found / f"{name}__aligned3.csv")
+        assert set(pick(rows, "seed", method=DSP)) == {"0"} and set(pick(rows, "seed", method=AA)) == {
+            "0", "1"}
+    for name in ("boundary_by_t", "inheritance_by_bin", "otsd_by_t", "faces_by_t", "trajectory_by_t"):
+        rows = read(found / f"{name}__aligned3.csv")
+        assert set(pick(rows, "n_seeds", method=DSP)) == {"1"}
+    (check,) = [r for r in read(found / "crosschecks__aligned3.csv") if r["check"] == "runs_failed"]
+    assert (check["scope"], check["value"], check["expected"], check["passed"]) == (
+        "aligned3", "1", "0", "0")
+    assert f"{DSP}/seed01" in check["note"]
+
+
+def test_a_damaged_dsp_map_run_does_not_enter_the_dominant_split(bench, tmp_path):
+    bench = shutil.copytree(bench, tmp_path / "runs")
+    truncate_sample(bench / "rover" / DSP / "seed02")
+    dominant = read(tables(bench, tmp_path / "out", "rover") / "dominant__rover.csv")
+    assert [name for name in dominant[0] if name.startswith("secondary")] == [
+        "secondary_seed00", "secondary_seed01", "secondary_seed03", "secondary_seed04"]
+
+
+def test_infogain_leaves_out_a_damaged_run(root, tmp_path):
+    root = shutil.copytree(root, tmp_path / "runs")
+    path = root / "aligned3" / DSP / "seed01" / "samples" / "t007.npz"
+    path.write_bytes(path.read_bytes()[:200])
+    tier_a.run_infogain(root, tmp_path / "out", "aligned3", grid=GRID)
+    found = tmp_path / "out" / "parts"
+    fits = read(found / "infogain_per_fit__aligned3.csv")
+    assert {(r["method"], r["seed"]) for r in fits} == {(AA, "0"), (AA, "1"), (DSP, "0")}
+    (check,) = [r for r in read(found / "crosschecks__aligned3__infogain.csv")
+                if r["check"] == "runs_failed"]
+    assert (check["value"], check["passed"]) == ("1", "0") and "BadZipFile" in check["note"]
 
 
 # --- refused runs, smoke ---
@@ -336,6 +420,40 @@ def test_a_part_without_rows_replaces_an_earlier_file(tmp_path):
     assert not path.exists()
 
 
+def test_the_passed_fits_have_tables_of_their_own(root, tmp_path, parts):
+    # No fit of the fixture's AA passes, and then the table has no file.
+    assert not (parts / "contraction_by_t_okfits__aligned3.csv").exists()
+    root = shutil.copytree(root, tmp_path / "runs")
+    set_statuses(root / "aligned3" / AA / "seed00", ["ok", "ok", "excluded", "excluded", "excluded"])
+    rows = read(tables(root, tmp_path / "out", "aligned3") / "contraction_by_t_okfits__aligned3.csv")
+    assert set(rows[0]) == {"family", "method", "group", "site", "t"} | SUMMARY
+    assert {r["t"] for r in rows} == {"3", "5"}  # the window of t = 7 holds no passed fit
+    assert {r["n_seeds"] for r in rows} == {"1"}
+    assert set(pick(rows, "median", quantity="share_fits_ok")) == {"1.0"}
+    assert {r["group"] for r in rows if r["site"] == "_a_sq"} == {
+        "active", "inactive", "active_opt_bound", "active_opt_interior"}
+
+    gain = read(parts / "infogain_by_t_okfits__aligned3.csv")
+    assert {r["method"] for r in gain} == {DSP}
+    assert set(pick(gain, "median", quantity="share_fits_ok")) == {"1.0"}
+
+
+def test_every_table_the_driver_can_write_has_a_note(root, bench, tmp_path, monkeypatch):
+    written, write = set(), tier_a.write_table
+
+    def record(path, rows):
+        written.add(path.stem.split("__")[0])  # also for a table without rows
+        write(path, rows)
+
+    monkeypatch.setattr(tier_a, "write_table", record)
+    tables(root, tmp_path, "aligned3", smoke=True)
+    tables(bench, tmp_path, "rover", smoke=True)
+    tier_a.run_infogain(root, tmp_path, "aligned3", smoke=True, grid=GRID)
+    tier_a.run_merge(tmp_path, REPO, runs=[root])
+    assert {"contraction_by_t_okfits", "infogain_by_t_okfits", "dominant", "size_contrast"} <= written
+    assert written - {"notes"} == set(tier_a.NOTES)
+
+
 # --- tables on a Bencher task ---
 
 
@@ -362,7 +480,7 @@ def test_tables_on_a_bencher_task(bench, tmp_path):
     assert {r["group"] for r in contraction if r["site"] == "kernel_ell"} == everywhere
     checks = read(parts / "crosschecks__rover.csv")
     assert {r["check"] for r in checks} == {
-        "sobol_exact_share_zero", "otsd_shared_design", "sobol_otsd_norm_below_one",
+        "runs_failed", "sobol_exact_share_zero", "otsd_shared_design", "sobol_otsd_norm_below_one",
         "native_median_matches_coords"}
     assert {r["passed"] for r in checks} == {"1"}
 
@@ -390,7 +508,18 @@ def test_infogain_parts(parts):
         "ratio", "ig", "ceiling", "offdiag_sd_over_mean_diag", "share_fits_ok"}
     checks = read(parts / "crosschecks__aligned3__infogain.csv")
     assert [(r["check"], r["passed"]) for r in checks] == [
-        ("kernel_diag_matches", "1"), ("infogain_linalg_failures", "1")]
+        ("runs_failed", "1"), ("kernel_diag_matches", "1"), ("infogain_linalg_failures", "1")]
+
+
+def test_infogain_smoke_covers_both_amplitude_cells(root, tmp_path):
+    root = shutil.copytree(root, tmp_path / "runs")
+    run_dir = shutil.copytree(root / "aligned3" / AA / "seed00",
+                              root / "aligned3" / "product-amplitude" / "seed00")
+    edit_manifest(run_dir, method="product/amplitude")
+    tier_a.run_infogain(root, tmp_path / "out", "aligned3", smoke=True, grid=GRID)
+    fits = read(tmp_path / "out" / "parts" / "infogain_per_fit__aligned3.csv")
+    assert [(r["method"], r["seed"], r["t"]) for r in fits] == [
+        (method, "0", t) for method in (AA, "product-amplitude") for t in "37"]
 
 
 def test_infogain_smoke_records_a_fit_whose_matrix_is_indefinite(root, tmp_path, monkeypatch):
@@ -438,23 +567,39 @@ def test_merge_concatenates_the_families(out, root):
         assert set(pick(checks, "passed", check=check)) == {""}
         assert all(pick(checks, "note", check=check))
     assert pick(checks, "value", check="inventory_complete") == ["12", "0"]
-    tier_a.run_merge(out, REPO)  # a second merge starts from the parts again
+    tier_a.run_merge(out, REPO, runs=[root])  # a second merge starts from the parts again
     assert len(read(merged / "crosschecks.csv")) == len(checks)
 
 
-def test_merge_without_parts_is_an_error(tmp_path):
+def test_merge_without_parts_is_an_error(root, tmp_path):
     with pytest.raises(FileNotFoundError):
-        tier_a.run_merge(tmp_path, REPO)
+        tier_a.run_merge(tmp_path, REPO, runs=[root])
     assert list(tmp_path.iterdir()) == []
 
 
-def test_diagnostics_check_compares_only_all_eight_families():
-    fits = [{"method": AA, "n_fits": 14400, "share_excluded": 1.0, "median_r_hat_max": 1.514,
-             "median_n_eff_min": 5.8, "share_at_cap": 0.9971}]
-    rows = tier_a.diagnostics_checks(fits, set(common.FAMILIES))
-    assert [r["passed"] for r in rows] == [1, 1, 0, 1, "", "", "", ""]  # 5.8 is not 5.9; no PL
-    rows = tier_a.diagnostics_checks(fits, set(common.FAMILIES[1:]))
-    assert {r["passed"] for r in rows} == {""}
+def test_diagnostics_check_judges_the_whole_campaign_only():
+    def fits(n_pl=14400, **changed):
+        return [{"method": AA, "n_fits": 14400, "share_excluded": 1.0, "median_r_hat_max": 1.5113,
+                 "median_n_eff_min": 5.94, "share_at_cap": 0.9971, **changed},
+                {"method": "product-lengthscale", "n_fits": n_pl, "share_excluded": 0.5124,
+                 "median_r_hat_max": 1.0946, "median_n_eff_min": 23.87, "share_at_cap": 0.9493}]
+
+    assert [r["passed"] for r in tier_a.diagnostics_checks(fits())] == [1] * 8
+    # Half a unit of the last printed digit is the tolerance.
+    changed = tier_a.diagnostics_checks(fits(median_r_hat_max=1.5118, share_at_cap=0.9964))
+    assert [r["passed"] for r in changed] == [1, 0, 1, 0, 1, 1, 1, 1]
+    for rows in (tier_a.diagnostics_checks(fits(n_pl=14399)), tier_a.diagnostics_checks(fits()[:1])):
+        assert {r["passed"] for r in rows} == {""}
+    assert "14399 fits" in tier_a.diagnostics_checks(fits(n_pl=14399))[-1]["note"]
+
+
+def test_diagnostics_are_those_the_thesis_table_prints():
+    text = (REPO / "docs/thesis/tables/study_diagnostics_cost.tex").read_text()
+    for method, columns in tier_a.DIAGNOSTICS.items():
+        (line,) = [line for line in text.splitlines()
+                   if line.startswith(f"{common.SHORT[method]} & half-Cauchy & 14400 &")]
+        cells = [cell.strip() for cell in line.removesuffix(r"\\").split("&")]
+        assert [float(cells[i]) for i in (3, 4, 5, 7)] == list(columns.values())
 
 
 def test_final_regret_table_is_read_by_its_header():
@@ -488,3 +633,27 @@ def test_inventory_check():
     assert [(r["value"], r["expected"], r["passed"]) for r in checks] == [(560, 560, 1), (90, 90, 1)]
     checks = tier_a.inventory_checks([{**inventory[0], "complete": 0}, *inventory[1:], *bench[1:]])
     assert [(r["value"], r["passed"]) for r in checks] == [(559, 0), (89, "")]
+
+
+@pytest.mark.parametrize("damage", [
+    lambda text: text.replace("family &", "Family &"),  # no header row
+    lambda text: text.replace("0.0273", "0.0273$^*$"),  # not a number
+    lambda text: text.replace("0.2887 & ", ""),         # a column short
+])
+def test_merge_survives_a_thesis_table_it_cannot_read(out, root, tmp_path, damage):
+    out = shutil.copytree(out, tmp_path / "out")
+    repo = tmp_path / "repo"
+    (repo / "docs/thesis/tables").mkdir(parents=True)
+    text = (REPO / tier_a.FINAL_REGRET).read_text()
+    assert damage(text) != text
+    (repo / tier_a.FINAL_REGRET).write_text(damage(text))
+    tier_a.run_merge(out, repo, runs=[root])
+    (row,) = [r for r in read(out / "tables" / "crosschecks.csv") if r["check"] == "final_regret_table"]
+    assert row["passed"] == ""
+    assert "ValueError" in row["note"] or "StopIteration" in row["note"]
+    assert (out / "tables" / "boundary_per_run.csv").exists()
+
+
+def test_notes_say_which_rows_depend_on_the_draws():
+    for name in ("boundary_by_t", "boundary_per_run", "inheritance_by_bin", "otsd_by_t"):
+        assert "model_active and model_inactive depend on the draws the loop used" in tier_a.NOTES[name]

@@ -162,8 +162,8 @@ def inventory(
         coords = run_dir / "coords.csv"
         n_coords_rows = 0
         if coords.exists():
-            with coords.open(newline="") as handle:
-                n_coords_rows = sum(1 for _ in csv.DictReader(handle))
+            with coords.open("rb") as handle:  # no field holds a line break; damaged text may not decode
+                n_coords_rows = max(0, sum(1 for _ in handle) - 1)
         table.append({
             "family": family, "method": method, "seed": seed,
             "expected": 1, "found": int(run_dir.is_dir()), "complete": int(not reason),

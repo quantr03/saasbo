@@ -104,6 +104,24 @@ def test_contraction_on_a_grid_of_the_caller(root):
     assert [(r["t"], r["n_fits"]) for r in rows] == [(4, 4)]
 
 
+def test_contraction_of_the_fits_that_passed(copy):
+    # log ell is t in every draw. The fits at t = 4 and 5 passed, and the window of 7 is 5, 6 and 7.
+    run = copy(AA)
+    for t in range(3, 8):
+        write_draws(run, t, kernel_ell=np.full((16, 6), math.exp(t)))
+    statuses = ["excluded", "ok", "ok", "excluded", "excluded"]
+    run = dataclasses.replace(run, rows=[{**r, "status": s} for r, s in zip(run.rows, statuses)])
+    everything = {"all": np.ones(6, dtype=bool)}
+    rows = hyper.contraction_rows(run, everything, PRIOR, ts=(3, 7), only_ok=True)
+    assert [(r["t"], r["n_fits"], r["share_fits_ok"]) for r in rows] == [(3, 2, 1.0), (7, 1, 1.0)]
+    assert [r["shift"] for r in rows] == pytest.approx([4.5, 5.0])
+    unrestricted = hyper.contraction_rows(run, everything, PRIOR, ts=(3, 7))
+    assert [(r["n_fits"], r["share_fits_ok"]) for r in unrestricted] == [(3, 2 / 3), (3, 1 / 3)]
+
+    failed = dataclasses.replace(run, rows=[{**r, "status": "excluded"} for r in run.rows])
+    assert hyper.contraction_rows(failed, everything, PRIOR, ts=(3, 7), only_ok=True) == []
+
+
 def test_contraction_pools_fits_draws_and_coordinates(copy, monkeypatch):
     # log ell is t on the active coordinates in all 16 draws, and +1 or -1 by turns on the others.
     monkeypatch.setattr(common, "T_GRID", (5,))
