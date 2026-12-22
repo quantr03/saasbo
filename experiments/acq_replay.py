@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import math
 import os
 import time
 import traceback
@@ -50,7 +51,7 @@ from experiments.replay import (
     Source, _ints, _keep_rows, _read_csv, _run_dir, _stored_run, dataset_at, load_source,
 )
 from experiments.run_bo import METHODS, propose_for
-from experiments.runlog import RunConfig
+from experiments.runlog import RunConfig, _git_provenance
 from sagp.bo import IterRNG, iteration_rngs
 from sagp.gp import FittedGP, torch_device
 
@@ -68,6 +69,7 @@ _FIELDS: tuple[str, ...] = (
     "t", "n", "method", "family", "seed", "device", "source_device", "reproduced", "max_abs_diff",
     "val_stored", "logged_acq_value", "acq_value_diff", "winner_kind",
     *(f"n_{kind}" for kind in _POOL_KINDS), *(f"nit_{i}" for i in range(5)), "wall_s",
+    "config_hash", "code_commit",
 )
 
 
@@ -103,6 +105,21 @@ def rebuild(source: Source, t: int) -> tuple[FittedGP, float]:
 
 def _draws_path(source: Source, t: int) -> Path:
     return source.dir / "samples" / f"t{t:03d}.npz"
+
+
+def _fit_raised(source: Source, t: int) -> bool:
+    """Whether iteration t had no model, its fit having raised twice, by row t of the run.
+
+    `sagp.bo.run_bo` then logs status "excluded", a reason "exception: <type>: <message>" and no
+    acquisition time, and the run directory gets no draws for t. A proposer that raised leaves the
+    same status and form of reason, but its fit's draws are stored and its time is logged.
+    """
+    row = source.rows[t]
+    return (
+        row["status"] == "excluded"
+        and row["reason"].startswith("exception:")
+        and math.isnan(float(row["acq_wall_s"]))
+    )
 
 
 def _stored_query(source: Source, t: int) -> np.ndarray:
@@ -343,11 +360,16 @@ def run_acq_replay(
     iteration t; `logged_acq_value` is the run's own `acq_value`, reported beside `val_stored`
     and their difference but not judged; `wall_s` is the whole t, from the rebuild to the npz.
 
-    A t whose draws file is missing fails, unless the method is `dsp_map`: there it is a fit that
-    fell back on a random query, and the t is skipped with a line in the log and no row. A t that
-    fails does not stop the others; its traceback is printed, and the call ends in a
-    `RuntimeError` naming every failed t. `dry_run` makes every check, prints each t's state and
-    writes nothing.
+    `config_hash` names the source run -- it is in the npz too -- and `code_commit` the checkout
+    that replayed it, "unknown" without git. The replay directory's path names no configuration,
+    so a complete row under another `config_hash` is refused with a `ValueError`.
+
+    A t without a draws file is skipped, with a line in the log and no row, only when the run's own
+    row says that its fit raised (`_fit_raised`), whatever the method: the loop then queried at
+    random and there is no model to replay. On any other row the draws were stored and are gone,
+    and the t fails. A t that fails does not stop the others; its traceback is printed, and the
+    call ends in a `RuntimeError` naming every failed t. `dry_run` makes every check, prints each
+    t's state and writes nothing, and ends in the same error when a t's draws are missing.
     """
     if method not in _MODEL_METHODS:
         raise ValueError(f"{method!r} has no model to replay: expected one of {_MODEL_METHODS}")
@@ -368,11 +390,23 @@ def run_acq_replay(
 
     replay_dir = _run_dir(out, family, method, seed)
     table = replay_dir / "acq_replay.csv"
+    config_hash = source.manifest["config_hash"]
+    rows = _read_csv(table)[1]
+    for row in rows:
+        if row.get("config_hash") != config_hash:
+            raise ValueError(
+                f"{table} holds a row t={row['t']} replayed on the run with config_hash "
+                f"{row.get('config_hash')}, not on {source.dir} (config_hash {config_hash}): "
+                "replay another run into another --out"
+            )
     done = {
-        int(row["t"]) for row in _read_csv(table)[1]
+        int(row["t"]) for row in rows
         if (replay_dir / f"t{int(row['t']):03d}.npz").exists()
     }
-    print(f"source {source.dir} config_hash={source.manifest['config_hash']}\nreplay {replay_dir}")
+    git = _git_provenance()
+    code_commit = git["commit"][:9]
+    print(f"source {source.dir} config_hash={config_hash}")
+    print(f"replay {replay_dir} code_commit={code_commit} dirty={git['dirty']}")
     if not dry_run:
         replay_dir.mkdir(parents=True, exist_ok=True)
         _keep_rows(table, lambda row: int(row["t"]) in done)  # torn rows, and rows without an npz
@@ -381,25 +415,30 @@ def run_acq_replay(
     for t in ts:
         if t in done:
             print(f"t={t} done before")
-        elif method == "dsp_map" and not _draws_path(source, t).exists():
-            print(f"t={t} skipped: dsp_map stored no draws (its fit fell back)")
+        elif not _draws_path(source, t).exists() and _fit_raised(source, t):
+            print(f"t={t} skipped: no draws, the run's fit raised ({source.rows[t]['reason']})")
             skipped += 1
         elif dry_run:
-            state = "to replay" if _draws_path(source, t).exists() else "no stored draws: will fail"
+            state = "to replay"
+            if not _draws_path(source, t).exists():
+                state = "fails: no stored draws, though the run's fit did not raise"
+                failed.append(t)
             print(f"t={t} n={t} source_device={devices.get(t, 'unknown')}: {state}")
         else:
             try:
-                _replay_one(source, t, devices.get(t, "unknown"), replay_dir)
+                _replay_one(source, t, devices.get(t, "unknown"), code_commit, replay_dir)
             except Exception:
                 print(f"t={t} failed\n{traceback.format_exc()}", flush=True)
                 failed.append(t)
     print(f"{skipped} t skipped for want of draws" + ("; dry run: nothing written" * dry_run))
     if failed:
-        raise RuntimeError(f"{source.dir}: no replay at t={failed} (tracebacks above)")
+        raise RuntimeError(f"{source.dir}: no replay at t={failed} (the cause is printed above)")
     return replay_dir
 
 
-def _replay_one(source: Source, t: int, source_device: str, replay_dir: Path) -> None:
+def _replay_one(
+    source: Source, t: int, source_device: str, code_commit: str, replay_dir: Path
+) -> None:
     """Rebuild, replay and record one t: the npz, then the row."""
     start = time.perf_counter()
     cfg = source.cfg
@@ -407,7 +446,8 @@ def _replay_one(source: Source, t: int, source_device: str, replay_dir: Path) ->
     replay = replay_acquisition(
         fitted, best_f, iteration_rngs(cfg.seed, t), cfg, _stored_query(source, t)
     )
-    np.savez_compressed(replay_dir / f"t{t:03d}.npz", **replay)
+    config_hash = source.manifest["config_hash"]
+    np.savez_compressed(replay_dir / f"t{t:03d}.npz", config_hash=config_hash, **replay)
     wall_s = time.perf_counter() - start
 
     logged = float(source.rows[t]["acq_value"])
@@ -428,6 +468,8 @@ def _replay_one(source: Source, t: int, source_device: str, replay_dir: Path) ->
         **{f"n_{kind}": int(np.sum(replay["pool_kind"] == kind)) for kind in _POOL_KINDS},
         **{f"nit_{i}": int(nit) for i, nit in enumerate(replay["nit"])},
         "wall_s": wall_s,
+        "config_hash": config_hash,
+        "code_commit": code_commit,
     }
     table = replay_dir / "acq_replay.csv"
     new = not table.exists()
@@ -463,7 +505,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--t", type=_ints, default=REPLAY_T, metavar="T,...",
                         help="iterations to replay (default 20,40,100,199)")
     parser.add_argument("--dry-run", action="store_true",
-                        help="check the run and print each t's state; write nothing")
+                        help="check the run and print each t's state, writing nothing; exits "
+                        "non-zero if a t would fail for want of its draws")
     return parser
 
 

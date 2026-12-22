@@ -14,6 +14,7 @@ from __future__ import annotations
 import csv
 import json
 import shutil
+import subprocess
 import warnings
 from pathlib import Path
 
@@ -372,7 +373,7 @@ def test_gradient_scales_with_amplitude():
 
 
 # The stored runs' maximizer: the study's five restarts, off fewer candidates.
-_RUN_KW = dict(n_init=5, raw_samples=32, num_restarts=5, sobol_every=5, sobol_n=64)
+_RUN_KW = dict(n_init=5, raw_samples=32, num_restarts=5, sobol_every=50, sobol_n=64)
 
 
 @pytest.fixture(scope="module")
@@ -385,6 +386,15 @@ def runs(tmp_path_factory) -> Path:
     return root
 
 
+@pytest.fixture(scope="module")
+def additive_runs(tmp_path_factory) -> Path:
+    """A second runs root: an additive/amplitude run, whose draws are `a_sq` and `kernel_ell`."""
+    root = tmp_path_factory.mktemp("additive_runs")
+    run(make_family("aligned3", 0, D=5), "additive/amplitude", seed=1, T=7, out_dir=root,
+        nuts=NUTSConfig(16, 16, 4), **_RUN_KW)
+    return root
+
+
 def _dir(root: Path, method: str) -> Path:
     return root / "aligned3" / method.replace("/", "-") / "seed01"
 
@@ -392,6 +402,14 @@ def _dir(root: Path, method: str) -> Path:
 def _rows(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:
         return list(csv.DictReader(handle))
+
+
+def _head() -> str:
+    """This checkout's HEAD, abbreviated as the replay records it."""
+    return subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=Path(__file__).parent, capture_output=True, text=True,
+        check=True,
+    ).stdout[:9]
 
 
 def _snapshot(root: Path) -> dict[str, bytes]:
@@ -402,8 +420,16 @@ def _replay(runs: Path, out: Path, method: str = "product/lengthscale", ts=(5, 6
     return run_acq_replay(runs, out, family="aligned3", seed=1, method=method, ts=ts)
 
 
-@pytest.mark.parametrize("method", ["product/lengthscale", "dsp_map", "oracle_S"])
-def test_a_replay_on_the_runs_device_reproduces_the_stored_query(runs, tmp_path, method):
+@pytest.mark.parametrize(
+    "root, method",
+    [
+        ("runs", "product/lengthscale"),
+        ("additive_runs", "additive/amplitude"),
+        ("runs", "dsp_map"),
+        ("runs", "oracle_S"),
+    ],
+)
+def test_a_replay_on_the_runs_device_reproduces_the_stored_query(root, method, tmp_path, request):
     """From the stored draws alone: the loop's point, and the acquisition value it logged there.
 
     A cell's model is rebuilt to the bit, so its winner is the stored query exactly. A MAP
@@ -411,6 +437,7 @@ def test_a_replay_on_the_runs_device_reproduces_the_stored_query(runs, tmp_path,
     restarts that differ only where the model is flat (off S, for the oracle) tie to rounding: the
     stored query is then the end of one of the restarts, not always of the winner.
     """
+    runs = request.getfixturevalue(root)
     before = _snapshot(runs)
     replay_dir = _replay(runs, tmp_path, method)
     assert _snapshot(runs) == before
@@ -420,14 +447,17 @@ def test_a_replay_on_the_runs_device_reproduces_the_stored_query(runs, tmp_path,
         "t", "n", "method", "family", "seed", "device", "source_device", "reproduced",
         "max_abs_diff", "val_stored", "logged_acq_value", "acq_value_diff", "winner_kind",
         "n_sobol", "n_perturb_all", "n_raasp", "nit_0", "nit_1", "nit_2", "nit_3", "nit_4",
-        "wall_s",
+        "wall_s", "config_hash", "code_commit",
     ]
+    source_hash = json.loads((_dir(runs, method) / "manifest.json").read_text())["config_hash"]
     stored = {row["t"]: row for row in _rows(_dir(runs, method) / "iterations.csv")}
     assert [row["t"] for row in rows] == ["5", "6"]
     for row in rows:
         assert (row["n"], row["method"], row["family"], row["seed"]) == (
             row["t"], method, "aligned3", "1")
         assert row["device"] == row["source_device"] == "cpu"
+        assert row["config_hash"] == source_hash
+        assert row["code_commit"] == _head()
         if "/" in method:
             assert row["reproduced"] == "True" and float(row["max_abs_diff"]) == 0.0
         assert row["logged_acq_value"] == stored[row["t"]]["acq_value"]
@@ -440,6 +470,7 @@ def test_a_replay_on_the_runs_device_reproduces_the_stored_query(runs, tmp_path,
             assert [str(n) for n in data["nit"]] == [row[f"nit_{i}"] for i in range(5)]
             assert data["x_stored"].tolist() == [
                 float(stored[row["t"]][f"x_{i}"]) for i in range(5)]
+            assert data["config_hash"] == source_hash
             assert np.abs(data["end_X"] - data["x_stored"]).max(axis=1).min() < 1e-9
 
 
@@ -556,24 +587,69 @@ def _args(runs: Path, out: Path, method: str, *more: str) -> list[str]:
             "--method", method, *more]
 
 
-def test_missing_draws_fail_a_cell_and_skip_a_fallen_back_dsp_fit(runs, tmp_path, capsys):
-    copy = tmp_path / "runs"
+def _edit_row(run_dir: Path, t: int, **changes: str) -> None:
+    """Rewrite some columns of row t of a copied run's `iterations.csv`."""
+    path = run_dir / "iterations.csv"
+    rows = _rows(path)
+    next(row for row in rows if row["t"] == str(t)).update(changes)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+# What the loop logs when both fits raised, and when a fit succeeded and the proposer raised.
+_RAISED = dict(status="excluded", reason="exception: RuntimeError: a, b", acq_value="nan")
+_FIT_RAISED = dict(_RAISED, acq_wall_s="nan")
+_PROPOSER_RAISED = dict(_RAISED, acq_wall_s="0.5")
+
+
+@pytest.mark.parametrize("method", ["product/lengthscale", "dsp_map", "oracle_S"])
+def test_a_t_whose_fit_raised_is_skipped(runs, tmp_path, capsys, method):
+    """Every method alike: no model was left to store, so there is nothing to replay."""
+    copy, out = tmp_path / "runs", tmp_path / "out"
     shutil.copytree(runs, copy)
-    for method in ("product/lengthscale", "dsp_map"):
-        (_dir(copy, method) / "samples" / "t005.npz").unlink()
-    out = tmp_path / "out"
-    # The cell: t = 5 fails the call, and t = 6 is recorded all the same.
-    with pytest.raises(RuntimeError, match=r"\[5\]"):
-        main(_args(copy, out, "product/lengthscale", "--t", "5,6"))
-    rows = _rows(_dir(out, "product/lengthscale") / "acq_replay.csv")
-    assert [row["t"] for row in rows] == ["6"]
+    (_dir(copy, method) / "samples" / "t005.npz").unlink()
+    _edit_row(_dir(copy, method), 5, **_FIT_RAISED)
+    assert main(_args(copy, out, method, "--t", "5,6", "--dry-run")) == 0
     capsys.readouterr()
-    assert main(_args(copy, out, "dsp_map", "--t", "5,6")) == 0
+    assert main(_args(copy, out, method, "--t", "5,6")) == 0
     printed = capsys.readouterr().out
     assert [line for line in printed.splitlines() if line.startswith("t=5 ")] == [
-        "t=5 skipped: dsp_map stored no draws (its fit fell back)"]
+        "t=5 skipped: no draws, the run's fit raised (exception: RuntimeError: a, b)"]
     assert "1 t skipped" in printed
-    assert [row["t"] for row in _rows(_dir(out, "dsp_map") / "acq_replay.csv")] == ["6"]
+    assert [row["t"] for row in _rows(_dir(out, method) / "acq_replay.csv")] == ["6"]
+
+
+@pytest.mark.parametrize("method", ["product/lengthscale", "dsp_map", "oracle_S"])
+@pytest.mark.parametrize("changes", [{}, _PROPOSER_RAISED], ids=["healthy_row", "proposer_raised"])
+def test_missing_draws_of_a_fit_that_did_not_raise_fail(runs, tmp_path, method, changes):
+    """The loop stored draws at that t, so their absence is damage: that t fails, in a dry run
+    too, and the other is recorded all the same."""
+    copy, out = tmp_path / "runs", tmp_path / "out"
+    shutil.copytree(runs, copy)
+    (_dir(copy, method) / "samples" / "t005.npz").unlink()
+    _edit_row(_dir(copy, method), 5, **changes)
+    with pytest.raises(RuntimeError, match=r"\[5\]"):
+        main(_args(copy, out, method, "--t", "5,6", "--dry-run"))
+    assert not out.exists()
+    with pytest.raises(RuntimeError, match=r"\[5\]"):
+        main(_args(copy, out, method, "--t", "5,6"))
+    assert [row["t"] for row in _rows(_dir(out, method) / "acq_replay.csv")] == ["6"]
+
+
+@pytest.mark.parametrize("method", ["additive/amplitude", "dsp_map"])
+def test_the_loops_own_record_of_a_raised_fit_is_recognized(tmp_path, monkeypatch, method):
+    """The row and the missing file as the loop itself leaves them, not as a test wrote them."""
+    def raises(*args, **kwargs):
+        raise RuntimeError("a, b")
+
+    for name in ("fit", "fit_map"):
+        monkeypatch.setattr(f"experiments.run_bo.{name}", raises)
+    root = tmp_path / "runs"
+    run(make_family("aligned3", 0, D=5), method, seed=1, T=6, out_dir=root, **_RUN_KW)
+    assert main(_args(root, tmp_path / "out", method, "--t", "5")) == 0
+    assert not list((tmp_path / "out").rglob("*.*"))
 
 
 # --- resume, and the command line ---
@@ -607,6 +683,26 @@ def test_resume_skips_complete_rows(runs, tmp_path, monkeypatch):
     assert set(again) == set(first)
     with np.load(replay_dir / "t007.npz") as data:
         assert data["reproduced"]
+
+
+def test_resume_refuses_rows_of_another_source_run(runs, tmp_path):
+    """The directory's path names no configuration, so rows of another run are refused by hash."""
+    replay_dir = _replay(runs, tmp_path, "dsp_map", ts=(5,))
+    path = replay_dir / "acq_replay.csv"
+    source_hash = _rows(path)[0]["config_hash"]
+    path.write_text(path.read_text().replace(source_hash, "0" * 64))
+    before = _snapshot(replay_dir)
+    with pytest.raises(ValueError, match=f"{'0' * 64}.*{source_hash}"):
+        _replay(runs, tmp_path, "dsp_map", ts=(6,))
+    assert _snapshot(replay_dir) == before
+
+
+def test_code_commit_is_unknown_without_git(runs, tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        acq_replay, "_git_provenance", lambda: {"commit": "unknown", "dirty": None}
+    )
+    rows = _rows(_replay(runs, tmp_path, "dsp_map", ts=(5,)) / "acq_replay.csv")
+    assert [row["code_commit"] for row in rows] == ["unknown"]
 
 
 def test_dry_run_checks_and_writes_nothing(runs, tmp_path, capsys):

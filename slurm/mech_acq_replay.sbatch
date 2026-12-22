@@ -27,6 +27,9 @@
 #   sbatch --export=ALL,REPO=$WRKDIR/saasbo-mechanism,DEVICE=gpu \
 #       --partition=gpu-h200-141g-short,gpu-h200-141g-m --gpus=1 --cpus-per-task=1 --mem=32G \
 #       --time=<within the partitions' limits> slurm/mech_acq_replay.sbatch
+# DEVICE=gpu is meant for the four cells, METHODS[0..3]. The loop built the models of dsp_map and
+# oracle_S on the CPU, so a GPU replay of those draws another pool around the best points: do not
+# read `reproduced` there.
 # RUNS and OUT override the roots read and written (SMOKE=1 fixes OUT), SEEDS the list of seeds; a
 # list with spaces does not pass through --export=..., so set it in the environment:
 #   SEEDS="0 1 2" sbatch --export=ALL,REPO=... slurm/mech_acq_replay.sbatch
