@@ -7,12 +7,17 @@ for Tier C2 `ell_profile.py` write, and writes `O/verdicts.csv`, `O/REPORT.md` a
 are exploratory and outside the preregistered questions SQ1 to SQ3; a verdict here alters no preregistered
 conclusion.
 
-The rules were fixed before any table of the stored runs was made, with one exception: the comparator of
-AQ-act was changed from PA to PL on 2026-12-22, after a whole-branch review found that PA's kernel is not
-distance-based. At that time replay records existed for one objective (aligned3, seed 0, two iterations,
-from smoke jobs) and for no other, and no full Tier B table had been made. That review moved no threshold.
-It also left UD-prior unjudged, which reads no number and until then was called supported wherever its
-pointer existed.
+The rules were fixed before any table of the stored runs was made, with one exception. AQ-act's comparator
+was changed from PA to PL on 2026-12-22, after a whole-branch review found that PA's kernel is not
+distance-based, which the claim's sentence requires. At that time replay records existed for one objective
+and seed only (aligned3, seed 0): from smoke jobs, AA, PL, `dsp_map` and `oracle_S` at two iterations, and
+from a GPU probe, AA at one to four iterations and PL at four by the time the code was changed. The smoke
+records had been looked at before the change, the gradients at the stored query of AA, PL and `dsp_map`
+included. The gradients at the starting points, which the rule reads, had not been tabulated for more than
+that one objective, and the ratio of AA to PA could not be formed at all, PA not having been replayed. No
+table of the replays over more than one objective existed. That review moved no threshold. Until it,
+UD-prior was called supported because the earlier comparison exists; it reads no number and is now not
+judged here.
 
 All rules read the cell AA on the synthetic families. Unless a rule says otherwise, a family's number is
 the median over its seeds, at the last iteration t = 199, and "holds" means on at least 6 of the 8
@@ -29,9 +34,9 @@ note`. `value` is the median of the family medians and `interval` their range, w
 SC: supported if the median log10 regret on aligned10 exceeds that on aligned3 by at least 0.3
     (`size_contrast`, `difference`) and the information gain stays below 0.5 of its ceiling at every
     iteration of the grid (`infogain_by_t`, `ratio`), contradicted only if both fail. Descriptive: every
-    run has D = 100, so the dependence on d was not varied, and the first part holds for any method on a
-    harder problem. The readout therefore quotes the same difference for random search and AA's gap to
-    `oracle_S` on both families, which decide nothing.
+    run has D = 100, so the dependence on d was not varied, and the first part would be expected to hold for
+    any method on a harder problem. The readout therefore quotes the same difference for random search and
+    AA's gap to `oracle_S` on both families, which decide nothing.
 HP-K: supported if the information gain stays below 0.5 of its ceiling at every iteration of the grid,
     contradicted if it exceeds 0.9 at one of them (`infogain_by_t`, `ratio`). Partial, since it covers
     D = 100 alone. Where Tier C1 has varied the dimension offline (`kernel_dim_by_D`), the readout quotes
@@ -385,8 +390,9 @@ def size_remark(read: Read) -> str:
     paired = ", ".join(
         f"{family} {gap.median:.3f} [{gap.low:.3f}, {gap.high:.3f}] (n_seeds {gap.n_seeds})"
         if (gap := gaps.get(family)) else f"{family} absent" for family in ("aligned3", "aligned10"))
-    return ("every run has D = 100, so the dependence on d was not varied, and the first readout holds for any "
-            f"method on a harder problem: the same difference for sobol {random[0] if random else 'absent'}; "
+    return ("every run has D = 100, so the dependence on d was not varied, and the first readout would be "
+            "expected to hold for any method on a harder problem: the same difference for sobol "
+            f"{random[0] if random else 'absent'}; "
             f"AA's log10 regret minus that of oracle_S, paired over seeds: {paired}")
 
 
@@ -641,12 +647,17 @@ verdict below alters a preregistered conclusion, and no p-value is confirmatory.
 VERDICTS = """
 ## Verdicts
 
-The rules stand in the docstring of `report.py` and were fixed before these tables were made, with one
-exception: the comparator of AQ-act was changed from PA to PL on 2026-12-22, after a whole-branch review
-found that PA's kernel is not distance-based. At that time replay records existed for one objective
-(aligned3, seed 0, two iterations, from smoke jobs) and for no other, and no full Tier B table had been
-made. That review moved no threshold. It also left UD-prior unjudged, which reads no number and until then
-was called supported wherever its pointer existed.
+The rules stand in the docstring of `report.py`. They were fixed before these tables were made, with one
+exception. AQ-act's comparator was changed from PA to PL on 2026-12-22, after a whole-branch review found
+that PA's kernel is not distance-based, which the claim's sentence requires. At that time replay records
+existed for one objective and seed only (aligned3, seed 0): from smoke jobs, AA, PL, `dsp_map` and
+`oracle_S` at two iterations, and from a GPU probe, AA at one to four iterations and PL at four by the time
+the code was changed. The smoke records had been looked at before the change, the gradients at the stored
+query of AA, PL and `dsp_map` included. The gradients at the starting points, which the rule reads, had not
+been tabulated for more than that one objective, and the ratio of AA to PA could not be formed at all, PA
+not having been replayed. No table of the replays over more than one objective existed. That review moved
+no threshold. Until it, UD-prior was called supported because the earlier comparison exists; it reads no
+number and is now not judged here.
 
 The rules read the cell AA (`additive-amplitude`) on the synthetic families, and need at least 6 of the 8.
 `value` is the median of the families' medians over seeds and `interval` the range of those medians, one

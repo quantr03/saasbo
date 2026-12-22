@@ -423,7 +423,7 @@ def test_sc_says_that_the_dimension_was_not_varied(tables):
     write_size(tables, 0.3)
     text = judge(tables, "SC")["readout"]
     assert "every run has D = 100, so the dependence on d was not varied" in text
-    assert "holds for any method on a harder problem" in text
+    assert "would be expected to hold for any method on a harder problem" in text
     assert "the same difference for sobol 0.250 (smallest n_seeds 7)" in text
     assert ("AA's log10 regret minus that of oracle_S, paired over seeds: aligned3 0.125 [-0.500, 1.500] (n_seeds "
             "10), aligned10 0.750 [-0.500, 1.500] (n_seeds 10)") in text
@@ -626,8 +626,13 @@ def test_the_three_files(tables):
     for told in (report.__doc__, text):  # what was changed after the rules were fixed, and what was seen then
         told = " ".join(told.split())
         assert "fixed before" in told and "with one exception" in told and "from PA to PL on 2026-12-22" in told
-        assert "aligned3, seed 0, two iterations" in told and "no full Tier B table had been made" in told
-        assert "UD-prior" in told and "no threshold" in told
+        assert "one objective and seed only (aligned3, seed 0)" in told
+        assert "AA, PL, `dsp_map` and `oracle_S` at two iterations" in told
+        assert "AA at one to four iterations and PL at four" in told
+        assert "The smoke records had been looked at before the change" in told
+        assert "had not been tabulated for more than that one objective" in told
+        assert "PA not having been replayed" in told and "No table of the replays over more than one objective" in told
+        assert "UD-prior was called supported because" in told and "no threshold" in told
     assert "Where it was found, `tables/r2d2_pointer.json` names its files" in " ".join(text.split())
 
     found = json.loads((out / "summary.json").read_text())

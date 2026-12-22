@@ -205,7 +205,7 @@ def inheritance(tables: Path, out: Path) -> None:
             ax.grid(axis="x", visible=False)
             ax.set_axisbelow(True)
     finish(fig, axes, out, "inheritance",
-           "Inactive coordinates of a query against the earlier point it shares most values with, its parent\n"
+           "Inactive coordinates of a query against the earlier point it shares most values with, its parent:\n"
            "equal to the parent's in the interior, equal at the same bound, near, moved onto a bound, other. Only "
            "the first is evidence of inheritance:\n"
            "queries pushed to the bounds independently agree there by chance\n"
