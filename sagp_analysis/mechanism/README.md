@@ -10,7 +10,7 @@ that is, or lies in, a runs root (`common.guard_out`). The inputs are the copies
 
 ## Modules
 
-`kernel_dim.py`, `sobol_fits.py`, `ell_profile.py` and `acq_tables.py` are planned and do not exist yet.
+`kernel_dim.py`, `sobol_fits.py` and `ell_profile.py` are planned and do not exist yet.
 
 | file | content |
 |---|---|
@@ -70,6 +70,28 @@ points matter throughout:
 A cross-check never stops a job. In `crosschecks`, `passed` is 1, 0, or empty where the check does not
 apply, for example because the merge does not cover all families.
 
+## The Tier B tables
+
+    python sagp_analysis/mechanism/acq_tables.py --replays R --runs RUNS --repo P --out O
+
+reads the records that `experiments/acq_replay.py` wrote under `R`, and the replayed runs under `RUNS`
+for their coordinate groups and relevance. `O` may lie in neither. It adds to `O/tables/`:
+
+- `acq_per_replay`, one row per replayed iteration.
+- `acq_by_group`, what the optimizer did per coordinate group: how far and how often it moved a
+  coordinate, how often onto a bound, and the size of the gradient. The docstring of `acq_tables.py`
+  defines every quantity. Rows with `t = all` hold a run's mean over its replayed iterations, and the
+  claims AQ-flat and AQ-act read those.
+- `acq_by_group_reproduced`, the same over the replays that returned the stored query.
+- `crosschecks_acq` and `notes_acq`, which `report.py` reads beside `crosschecks` and `notes`. They are
+  files of their own because `tier_a.py merge` rewrites those two.
+
+A replay is one draw of the optimizer's randomness on the draws the loop used. It is not the stored query
+unless `reproduced`. `reproduced_any` says that some restart ended at the stored query, which happens
+without `reproduced` where restarts tie in coordinates the model is flat in, above all for `oracle_S`.
+An iteration without a record is counted in the check `replays_found`. A record of another configuration
+than the run's stops the command.
+
 ## Tests
 
 From the repository root, with the `saasbo` conda environment:
@@ -94,6 +116,8 @@ The tests read only the tree that `fixture.build` writes under pytest's temporar
 
 The jobs on Triton are `run_tierA.sbatch` (tables, by family and Bencher task), `run_infogain.sbatch`
 (information gain, by family) and `run_figures.sbatch` (merge, report and figures, after the other two).
+`run_acq_tables.sbatch` adds the Tier B tables to an existing stamp and repeats the report and the
+figures, after the replays of `slurm/mech_acq_replay.sbatch`.
 The head of each script gives its smoke and full submission lines. `REPO` and `STAMP` are required, and
 `REPO` must not be the shared checkout. `out/.gitignore` keeps parts, logs and smoke runs out of git.
 

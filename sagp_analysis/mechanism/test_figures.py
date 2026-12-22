@@ -1,4 +1,5 @@
-"""Tests of `figures.py` on small hand-written tables with the columns `tier_a.py` writes.
+"""Tests of `figures.py` on small hand-written tables with the columns `tier_a.py` and `acq_tables.py`
+write.
 
 They need pandas and matplotlib, which the `saasbo` environment lacks, and are skipped there:
 
@@ -27,6 +28,9 @@ TS = (20, 100, 199)
 NAMES = ["boundary_by_iteration", "boundary_bencher", "inheritance", "otsd_ratio", "otsd_bencher",
          "sampler_by_iteration", "hyper_trajectories", "hyper_trajectories_bencher", "contraction",
          "regret_vs_size", "infogain_ratio"]
+REPLAY_NAMES = ["displacement_by_group", "pool_provenance", "lbfgs_iterations", "gradient_vs_relevance"]
+NAMES += REPLAY_NAMES
+MODELS = (*CELLS, "dsp_map", "oracle_S")
 
 
 def rows(scopes, methods, quantities, **grid):
@@ -71,6 +75,15 @@ def out(tmp_path):
                           *({"kind": "oracle_gap", "family": f, "method": m, "t": 199, "median": 0.5,
                              "low": 0.2, "high": 0.7} for f in FAMILIES for m in METHODS)],
         "infogain_by_t": rows(FAMILIES, CELLS, ("ratio", "share_fits_ok"), t=TS),
+        "acq_by_group": [
+            *rows(FAMILIES, MODELS, ("share_moved", "share_moved_to_bound", "grad_stored"),
+                  t=(*TS, "all"), group=("active", "inactive")),
+            *rows(FAMILIES, MODELS, ("nit_mean", "spearman_grad_relevance"), t=(*TS, "all"),
+                  group=("all",))],
+        "acq_per_replay": [
+            {"family": f, "method": m, "seed": s, "t": t, "start_sobol": 0.2, "start_perturb_all": 0.2,
+             "start_raasp": 0.6, "winner_kind": ("sobol", "raasp")[s]}
+            for f in FAMILIES for m in MODELS for s in (0, 1) for t in TS],
     }
     for name, table in tables.items():
         common.write_csv(tmp_path / "tables" / f"{name}.csv", table)
@@ -156,3 +169,86 @@ def test_every_figure_says_exploratory(out, monkeypatch):
 def test_the_style_covers_the_methods_and_families():
     assert set(figures.COLOR) == set(figures.SHORT) == {*common.CELL_DIRS, *common.REFERENCE_DIRS}
     assert set(figures.FLAB) == set(common.FAMILIES)
+
+
+# --- the replays ---
+
+
+@pytest.fixture
+def axes(monkeypatch):
+    """The axes of the next figure, which stays open after it is saved."""
+    kept = []
+    monkeypatch.setattr(figures.plt, "close", lambda fig: kept.append(fig))
+    yield lambda: kept[-1].axes
+    monkeypatch.undo()
+    figures.plt.close("all")
+
+
+def set_rows(out, name, change):
+    """Rewrite a table with `change(row)`, a row or None to drop it."""
+    table = figures.pd.read_csv(out / "tables" / f"{name}.csv").to_dict("records")
+    common.write_csv(out / "tables" / f"{name}.csv", [row for row in map(change, table) if row])
+
+
+def test_the_replay_figures_are_skipped_without_their_tables(out, capsys):
+    for name in ("acq_by_group", "acq_per_replay"):
+        (out / "tables" / f"{name}.csv").unlink()
+    assert figures.main([str(out)]) == 0
+    printed = capsys.readouterr().out
+    for name in REPLAY_NAMES:
+        table = "acq_per_replay" if name == "pool_provenance" else "acq_by_group"
+        assert f"{name}: skipped, {table}.csv is absent" in printed
+    assert printed.count(": drawn") == len(NAMES) - len(REPLAY_NAMES)
+
+
+@pytest.mark.parametrize("name", ["displacement_by_group", "lbfgs_iterations", "gradient_vs_relevance"])
+def test_a_replay_table_without_the_quantity_skips_its_figure(out, name):
+    set_rows(out, "acq_by_group", lambda row: {**row, "quantity": "displacement"})
+    with pytest.raises(figures.Skip, match="acq_by_group.csv has no"):
+        getattr(figures, name)(out / "tables", out / "figures")
+
+
+def test_displacement_reads_the_mean_over_t(out, axes):
+    share = {"share_moved": 0.7, "share_moved_to_bound": 0.2}
+    set_rows(out, "acq_by_group", lambda row: {
+        **row, "median": share.get(row["quantity"], 0.5) if row["t"] == "all" else 0.9})
+    figures.displacement_by_group(out / "tables", out / "figures")
+    assert len(axes()) == 4  # active and inactive, on two families
+    for ax in axes():
+        assert [bar.get_height() for bar in ax.patches] == [0.7] * len(MODELS)
+        [marks] = [line for line in ax.lines if line.get_marker() == "x"]
+        assert list(marks.get_ydata()) == [0.2] * len(MODELS)
+
+
+def test_pool_provenance_pools_the_replays_of_all_families(out, axes):
+    # The winner is raasp on aligned3 and sobol on aligned10, and raasp starts have 0.6 everywhere.
+    set_rows(out, "acq_per_replay", lambda row: {
+        **row, "winner_kind": "raasp" if row["family"] == "aligned3" or row["seed"] == 1 else "sobol"})
+    figures.pool_provenance(out / "tables", out / "figures")
+    assert len(axes()) == 2 * len(TS)
+    n = len(MODELS)
+    for ax, expected in zip(axes(), [(0.2, 0.2, 0.6)] * len(TS) + [(0.25, 0.0, 0.75)] * len(TS)):
+        heights = [bar.get_height() for bar in ax.patches]
+        for k, share in enumerate(expected):  # sobol, perturb_all, raasp
+            assert heights[k * n:(k + 1) * n] == pytest.approx([share] * n)
+
+
+def test_lbfgs_iterations_leaves_out_the_mean_over_t(out, axes):
+    figures.lbfgs_iterations(out / "tables", out / "figures")
+    assert len(axes()) == 2
+    for ax in axes():
+        assert len(ax.lines) == len(MODELS)
+        assert all(list(line.get_xdata()) == list(TS) for line in ax.lines)
+
+
+def test_a_zero_gradient_is_left_out_of_the_log_axis(out, axes):
+    # As for oracle_S, whose model is flat in the inactive coordinates.
+    set_rows(out, "acq_by_group", lambda row: {**row, "median": 0.0, "low": 0.0, "high": 0.0}
+             if (row["method"], row["group"]) == ("oracle_S", "inactive") else row)
+    figures.gradient_vs_relevance(out / "tables", out / "figures")
+    gradients, ranks = axes()[:2], axes()[2:]
+    for ax in gradients:
+        assert ax.get_yscale() == "log" and ax.get_ylim()[0] > 1e-3
+        assert sum(len(line.get_xdata()) for line in ax.lines) == 2 * len(MODELS) - 1
+    for ax in ranks:
+        assert ax.get_yscale() == "linear"

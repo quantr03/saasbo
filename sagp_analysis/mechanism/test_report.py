@@ -269,24 +269,78 @@ def test_expl(tables, active, inactive, verdict):
     assert judge(tables, "EXPL")["verdict"] == verdict
 
 
+def write_acq(tables, moved, gradient, name="acq_by_group", families=common.FAMILIES, n_seeds=10):
+    """The replay table: AA moves the share `moved` of the inactive coordinates, and its gradient per active
+    coordinate is `gradient` times PA's, both at t = all. The rows at t = 199 and of the other group would
+    reverse a verdict."""
+    rows = []
+    for family in families:
+        for method in (AA, PA):
+            for t in (LAST, "all"):
+                own = t == "all"
+                active = 3.0 * (gradient if method == AA else 1.0) if own else 3.0 / (gradient or 1.0)
+                for group, quantity, value in (
+                        ("inactive", "share_moved", moved if method == AA and own else 0.6 - moved),
+                        ("inactive", "share_moved_to_bound", 0.04 if method == AA and own else 0.9),
+                        ("active", "share_moved", 0.6 - moved), ("active", "grad_start", active),
+                        ("inactive", "grad_start", 1.0 / (gradient or 1.0)),
+                        ("all", "share_fits_ok", 0.0 if method == AA and own else 0.9)):
+                    rows.append(({"family": family, "method": method, "t": t, "group": group,
+                                  "quantity": quantity}, value))
+    common.write_csv(tables / f"{name}.csv", summary(rows, n_seeds))
+
+
+def write_replays(tables):
+    """`acq_per_replay`: of AA's 48 replays 12 are reproduced, all on seed 0 of three, so that the median over
+    seeds of a run's share would be 0, and 24 have a restart at the stored query; all of PA's do both."""
+    common.write_csv(tables / "acq_per_replay.csv", [
+        {"family": family, "method": method, "seed": seed, "t": t,
+         "reproduced": int(method == PA or (seed == 0 and (t == 20 or family in common.FAMILIES[:4]))),
+         "reproduced_any": int(method == PA or t == 20)}
+        for family in common.FAMILIES for method in (AA, PA) for seed in range(3) for t in (20, LAST)])
+
+
 @pytest.mark.parametrize("moved, gradient, flat, act", [
     (0.05, 2.0, "supported", "supported"), (0.3, 1.5, "not determined", "not determined"),
-    (0.6, 1.0, "contradicted", "contradicted"),
+    (0.55, 1.0, "contradicted", "contradicted"),
 ])
-def test_the_rules_that_wait_for_the_replays(tables, moved, gradient, flat, act):
-    common.write_csv(tables / "acq_by_group.csv", summary([
-        ({"family": family, "method": method, "group": group, "t": LAST, "quantity": quantity}, value)
-        for family in common.FAMILIES for method, group, quantity, value in (
-            (AA, "inactive", "share_moved", moved), (AA, "active", "grad_start", 3 * gradient),
-            (PA, "active", "grad_start", 3.0))]))
-    assert judge(tables, "AQ-flat")["verdict"] == flat
-    assert judge(tables, "AQ-act")["verdict"] == act
+def test_the_rules_on_the_replays_read_the_mean_over_t(tables, moved, gradient, flat, act):
+    write_acq(tables, moved, gradient)
+    row = judge(tables, "AQ-flat")
+    assert (row["verdict"], row["value"]) == (flat, f"{moved:.3f}")
+    row = judge(tables, "AQ-act")
+    assert (row["verdict"], row["value"]) == (act, f"{gradient:.3f}")
+
+
+@pytest.mark.parametrize("name, value", [("AQ-flat", "0.080"), ("AQ-act", "1.700")])
+def test_a_replay_claim_quotes_the_reproduced_replays_without_resting_on_them(tables, name, value):
+    write_acq(tables, 0.05, 2.0)
+    write_acq(tables, 0.08, 1.7, "acq_by_group_reproduced", families=common.FAMILIES[:5], n_seeds=4)
+    write_replays(tables)
+    row = judge(tables, name)
+    assert row["verdict"] == "supported" and row["readout"].endswith("smallest n_seeds 10")
+    assert f"over the reproduced replays alone {value} (5 families, smallest n_seeds 4)" in row["readout"]
+    assert "of AA's 48 replays 0.250 reproduced and 0.500 with some restart at the stored query" in row["readout"]
+    assert "share_fits_ok 0.00" in row["readout"]
+
+
+@pytest.mark.parametrize("name", ["AQ-flat", "AQ-act"])
+def test_a_replay_claim_is_judged_without_any_reproduced_replay(tables, name):
+    write_acq(tables, 0.05, 2.0)
+    row = judge(tables, name)
+    assert row["verdict"] == "supported" and "over the reproduced replays alone none" in row["readout"]
+
+
+def test_aq_flat_remarks_the_share_moved_onto_a_bound(tables):
+    write_acq(tables, 0.05, 2.0)
+    assert "share of them moved onto a bound 0.040" in judge(tables, "AQ-flat")["readout"]
+    assert "onto a bound" not in judge(tables, "AQ-act")["readout"]
 
 
 @pytest.mark.parametrize("denominator", [0.0, "nan", "", None])
 def test_aq_act_without_a_denominator_is_not_determined(tables, denominator):
     common.write_csv(tables / "acq_by_group.csv", summary([
-        ({"family": family, "method": method, "group": "active", "t": LAST, "quantity": "grad_start"}, value)
+        ({"family": family, "method": method, "group": "active", "t": "all", "quantity": "grad_start"}, value)
         for family in common.FAMILIES for method, value in ((AA, 3.0), (PA, denominator))
         if value is not None]))
     row = judge(tables, "AQ-act")
@@ -368,6 +422,27 @@ def test_the_three_files(tables):
     assert found["crosschecks"] == {"passed": 1, "failed": 1, "not_applicable": 1}
     assert found["inventory"]["synthetic"] == {"expected": 2, "found": 2, "complete": 1}
     assert found["inventory"]["bencher"] == {"expected": 1, "found": 1, "complete": 1}
+
+
+def test_the_report_holds_the_notes_and_checks_of_the_replay_tables(tables):
+    out = tables.parent
+    write_acq(tables, 0.05, 2.0)
+    write_replays(tables)
+    for name, passed in (("crosschecks", 1), ("crosschecks_acq", 0)):
+        common.write_csv(tables / f"{name}.csv", [
+            {"check": f"of_{name}", "scope": "all", "value": 1, "expected": 1, "tolerance": 0,
+             "passed": passed, "note": ""}])
+    common.write_csv(tables / "notes_acq.csv", [
+        {"table": "acq_by_group", "note": "A note on replays."},
+        {"table": "crosschecks_acq", "note": "A note on checks."}])
+    assert report.main(["--out", str(out), "--repo", str(REPO)]) == 0
+    text = (out / "REPORT.md").read_text()
+    assert "- `tables/acq_by_group.csv`: A note on replays." in text and "## Other tables" not in text
+    assert text.index("| of_crosschecks_acq |") < text.index("| of_crosschecks |")
+    assert f"| {AA} | 48 | 0.250 | 0.500 |" in text and f"| {PA} | 48 | 1.000 | 1.000 |" in text
+    assert "one draw of the optimizer's randomness" in text and "`figures/pool_provenance`" in text
+    assert json.loads((out / "summary.json").read_text())["crosschecks"] == {
+        "passed": 1, "failed": 1, "not_applicable": 0}
 
 
 def test_an_output_without_tables_is_refused(tmp_path):

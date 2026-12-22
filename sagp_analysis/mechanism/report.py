@@ -1,10 +1,10 @@
-"""The verdict per claim of Section 4.9, and the report around it, from the Tier A tables alone.
+"""The verdict per claim of Section 4.9, and the report around it, from the tables alone.
 
     python report.py --out O --repo P
 
-reads `O/tables/`, which `tier_a.py merge` writes, and writes `O/verdicts.csv`, `O/REPORT.md` and
-`O/summary.json`. The analyses are exploratory and outside the preregistered questions SQ1 to SQ3; a
-verdict here alters no preregistered conclusion.
+reads `O/tables/`, which `tier_a.py merge` and, for Tier B, `acq_tables.py` write, and writes
+`O/verdicts.csv`, `O/REPORT.md` and `O/summary.json`. The analyses are exploratory and outside the
+preregistered questions SQ1 to SQ3; a verdict here alters no preregistered conclusion.
 
 The rules, fixed before any table of the stored runs was made. All read the cell AA on the synthetic
 families. Unless a rule says otherwise, a family's number is the median over its seeds, at the last
@@ -27,10 +27,13 @@ HP-K: supported if the information gain stays below 0.5 of its ceiling at every 
 HP-S: supported if more than 0.5 of a run's fits are excluded, contradicted if fewer than 0.05 are
     (`sampler_per_fit`, `excluded`).
 AQ-flat: supported if the acquisition optimizer moves less than 0.10 of the inactive coordinates from
-    their starting value, contradicted if more than 0.50 (`acq_by_group`, `share_moved`; Tier B).
+    their starting value, contradicted if more than 0.50 (`acq_by_group`, `share_moved` at `t = all`, a
+    run's mean over its replayed iterations; Tier B).
 AQ-act: supported if the acquisition gradient per active coordinate at the starting points is at least 2
-    times that of PA, contradicted if at most equal to it (`acq_by_group`, `grad_start`; Tier B). A family
-    where PA's is absent or not above 0 counts neither for nor against.
+    times that of PA, contradicted if at most equal to it (`acq_by_group`, `grad_start` at `t = all`; Tier
+    B). A family where PA's is absent or not above 0 counts neither for nor against. The readouts of both
+    AQ claims also quote the number over the replays that returned the stored query
+    (`acq_by_group_reproduced`), which decides nothing.
 UD-ell: supported if the inactive `kernel_ell` has a contraction and a Kolmogorov-Smirnov distance both
     below 0.10 and the active contraction exceeds the inactive one by at least 0.20, contradicted if the
     inactive contraction exceeds 0.30 (`contraction_by_t`, `contraction` and `ks`).
@@ -248,7 +251,8 @@ def fits_ok(table: str, **where) -> Callable[[Read], str]:
     def text(read: Read) -> str:
         shares = [value.median for value in
                   summarized(table, quantity="share_fits_ok", **where)(read).values()]
-        return f"share_fits_ok {np.median(shares):.2f}" if shares else f"no share_fits_ok at t = {LAST}"
+        return (f"share_fits_ok {np.median(shares):.2f}" if shares
+                else f"no share_fits_ok at t = {where.get('t', LAST)}")
     return text
 
 
@@ -308,12 +312,51 @@ def visited(quantity: str, total: Callable[[int], float]) -> Callable[[Read], di
                          for family, row in _summary(read, "faces_by_t", quantity=quantity).items()}
 
 
-def gradient_ratio(read: Read) -> dict[str, Value]:
+def share_moved(read: Read, table: str = "acq_by_group") -> dict[str, Value]:
+    return summarized(table, group="inactive", quantity="share_moved", t="all")(read)
+
+
+def gradient_ratio(read: Read, table: str = "acq_by_group") -> dict[str, Value]:
     """AA over PA, on the families where PA's gradient is above 0."""
-    of_aa, of_pa = (summarized("acq_by_group", group="active", quantity="grad_start", method=method)(read)
+    of_aa, of_pa = (summarized(table, group="active", quantity="grad_start", method=method, t="all")(read)
                     for method in (AA, PA))
     return _combine(of_aa, {family: value for family, value in of_pa.items() if value.median > 0},
                     operator.truediv)
+
+
+def replay_shares(read: Read) -> list[dict[str, str]]:
+    """Per method, its replays and the shares of them that returned the stored query, and that had some
+    restart end there. All families and seeds are pooled, which describes the replays."""
+    by_method: dict[str, list[dict[str, str]]] = {}
+    for row in _optional(read, "acq_per_replay"):
+        by_method.setdefault(row["method"], []).append(row)
+    return [{"method": method, "replays": str(len(rows)),
+             **{flag: f"{np.mean([int(row[flag]) for row in rows]):.3f}"
+                for flag in ("reproduced", "reproduced_any")}} for method, rows in by_method.items()]
+
+
+def replay_remark(number: Callable[..., dict[str, Value]]) -> Callable[[Read], str]:
+    """`number` over the reproduced replays alone, and how many of AA's replays those are."""
+    def text(read: Read) -> str:
+        try:
+            values = number(read, "acq_by_group_reproduced").values()
+        except FileNotFoundError:  # as `acq_tables.py` leaves it when no replay is reproduced
+            values = ()
+        alone = (f"{np.median([value.median for value in values]):.3f} ({len(values)} families, smallest "
+                 f"n_seeds {min(value.n_seeds for value in values)})" if values else "none")
+        shares = "".join(f"of AA's {row['replays']} replays {row['reproduced']} reproduced and "
+                         f"{row['reproduced_any']} with some restart at the stored query; "
+                         for row in replay_shares(read) if row["method"] == AA)
+        return (f"over the reproduced replays alone {alone}; {shares}"
+                f"{fits_ok('acq_by_group', group='all', t='all')(read)}")
+    return text
+
+
+def flat_remark(read: Read) -> str:
+    """The share moved onto a bound, which is no condition, before `replay_remark`."""
+    values = summarized("acq_by_group", group="inactive", quantity="share_moved_to_bound", t="all")(read)
+    share = f"{np.median([value.median for value in values.values()]):.3f}" if values else "absent"
+    return f"share of them moved onto a bound {share}; {replay_remark(share_moved)(read)}"
 
 
 # --- the rules ---
@@ -345,14 +388,16 @@ CLAIMS = (
     Claim("AQ-flat", "The acquisition gradient along a coordinate is proportional to its squared "
                      "amplitude, so an inactive coordinate is inherited from the starting point.",
           "acq_by_group (Tier B)", "displacement_by_group (Tier B)",
-          (Readout("share of the inactive coordinates the acquisition optimizer moved",
-                   summarized("acq_by_group", group="inactive", quantity="share_moved"),
-                   Condition("below", (0.10,)), Condition("above", (0.50,))),)),
+          (Readout("share of the inactive coordinates the acquisition optimizer moved, mean over the "
+                   "replayed t", share_moved, Condition("below", (0.10,)), Condition("above", (0.50,))),),
+          remark=flat_remark),
     Claim("AQ-act", "The acquisition surface is less flat in the active coordinates than under a "
                     "distance-based kernel.",
           "acq_by_group (Tier B)", "gradient_vs_relevance (Tier B)",
-          (Readout("acquisition gradient per active coordinate at the starts, AA over PA",
-                   gradient_ratio, Condition("at least", (2.0,)), Condition("at most", (1.0,))),)),
+          (Readout("acquisition gradient per active coordinate at the starts, mean over the replayed t, "
+                   "AA over PA",
+                   gradient_ratio, Condition("at least", (2.0,)), Condition("at most", (1.0,))),),
+          remark=replay_remark(gradient_ratio)),
     Claim("UD-ell", "The lengthscale of an inactive coordinate is determined by its prior alone.",
           "contraction_by_t", "contraction",
           (Readout(f"contraction of the inactive kernel_ell at t = {LAST}",
@@ -526,6 +571,13 @@ SECTIONS = (
             "A ratio of 1 is a diagonal kernel matrix. The queries crowd together as a run proceeds, "
             "which alone lowers the ratio, and the runs have D = 100 only. The draws are those the loop "
             "used; read them with `share_fits_ok`."),
+    Section("Acquisition optimizer (B)", ("acq_by_group", "acq_by_group_reproduced", "acq_per_replay"),
+            ("displacement_by_group", "pool_provenance", "lbfgs_iterations", "gradient_vs_relevance"),
+            "Exploratory, and on the synthetic families only. A replay runs the acquisition optimizer again "
+            "on the draws the loop used, not a posterior. Its pool, starts and ends are one draw of the "
+            "optimizer's randomness, so statements about them are about the optimizer, and about the stored "
+            "query only where the replay returned it (`reproduced`). The gradients at the stored query need "
+            "no replay: they follow from the data and the draws."),
 )
 
 
@@ -546,6 +598,11 @@ def inventory_counts(rows: list[dict[str, str]]) -> dict[str, dict[str, int]]:
     return {scope: {column: sum(int(row[column]) for row in rows if row["family"] in names)
                     for column in ("expected", "found", "complete")}
             for scope, names in (("synthetic", common.FAMILIES), ("bencher", common.BENCH_TASKS))}
+
+
+def crosschecks(read: Read) -> list[dict[str, str]]:
+    """Those of the Tier A tables and those of the replay tables."""
+    return [*_optional(read, "crosschecks"), *_optional(read, "crosschecks_acq")]
 
 
 def crosscheck_counts(rows: list[dict[str, str]]) -> dict[str, int]:
@@ -594,7 +651,7 @@ def inventory_text(rows: list[dict[str, str]], shown: int = 20) -> str:
 
 
 def section_text(section: Section, notes: dict[str, str]) -> str:
-    """A table without a note is one `merge` did not write."""
+    """A table without a note is one that was not written."""
     lines = [f"- `tables/{name}.csv`: {notes.get(name, 'absent in this output.')}"
              for name in section.tables]
     if section.figures:
@@ -604,16 +661,21 @@ def section_text(section: Section, notes: dict[str, str]) -> str:
 
 
 def report_text(stamp: str, verdicts: list[dict], found: list, read: Read) -> str:
-    notes = {row["table"]: row["note"] for row in _optional(read, "notes")}
-    named = {name for section in SECTIONS for name in section.tables} | {"inventory", "crosschecks"}
+    notes = {row["table"]: row["note"]
+             for name in ("notes", "notes_acq") for row in _optional(read, name)}
+    named = {name for section in SECTIONS for name in section.tables}
+    named |= {"inventory", "crosschecks", "crosschecks_acq"}
     others = [f"- `tables/{name}.csv`: {note}" for name, note in notes.items() if name not in named]
     return "\n".join([
         INTRO.format(stamp=stamp), VERDICTS.strip(), "",
         markdown_table([{k: v for k, v in row.items() if k != "note"} for row in verdicts]), PER_FAMILY,
         markdown_table(per_family(found)) if found else "No table that a rule reads is present.",
-        "\n## Cross-checks\n", crosscheck_text(_optional(read, "crosschecks")),
+        "\n## Cross-checks\n", crosscheck_text(crosschecks(read)),
         "\n## Inventory\n", inventory_text(_optional(read, "inventory")), "",
         "\n\n".join(section_text(section, notes) for section in SECTIONS),
+        *(["\nThe share of each method's replays that returned the stored query (`reproduced`), and that had "
+           "some restart end there (`reproduced_any`), over all families and seeds (exploratory):\n",
+           markdown_table(shares)] if (shares := replay_shares(read)) else []),
         *(["\n## Other tables\n", *others] if others else []),
     ]) + "\n"
 
@@ -637,7 +699,7 @@ def write_report(out: Path, repo: Path) -> None:
         "stamp": out.name, "git_head": git_head(repo),
         "python": sys.version.split()[0], "numpy": np.__version__,
         "inventory": inventory_counts(_optional(read, "inventory")),
-        "crosschecks": crosscheck_counts(_optional(read, "crosschecks")),
+        "crosschecks": crosscheck_counts(crosschecks(read)),
     }, indent=2) + "\n")
     for row in verdicts:
         print(f"{row['claim']}: {row['verdict']}", flush=True)

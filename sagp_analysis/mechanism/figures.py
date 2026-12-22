@@ -3,11 +3,12 @@
 
     python figures.py <out>
 
-reads `<out>/tables/`, which `tier_a.py merge` writes, and writes `<out>/figures/<name>.png` and `.pdf`.
-It needs pandas and matplotlib, and no run and no model code. Each function of `FIGURES` draws one
-figure from the tables directory into the output directory. One whose table is absent or empty, or holds
-no row it could show, raises `Skip`. `main` prints a line for it, and one with "FAILED" for any other
-error in a figure, goes on to the next and still exits 0, so its output has to be read.
+reads `<out>/tables/`, which `tier_a.py merge` and `acq_tables.py` write, and writes
+`<out>/figures/<name>.png` and `.pdf`. It needs pandas and matplotlib, and no run and no model code. Each
+function of `FIGURES` draws one figure from the tables directory into the output directory. One whose
+table is absent or empty, or holds no row it could show, raises `Skip`. `main` prints a line for it, and
+one with "FAILED" for any other error in a figure, goes on to the next and still exits 0, so its output
+has to be read.
 
 The colors, markers, labels and rcParams are those of
 `sagp_analysis/narrative/2026-10-05-1053/figures.py`, so a method keeps its color across the thesis.
@@ -58,9 +59,13 @@ KINDS = {"share_equal": ("same value as the parent", "#52514e"),
          "share_near": ("within 0.005 of the parent", "#b0aea6"),
          "share_new_bound": ("moved onto 0 or 1", "#b3261e"),
          "share_other": ("any other value", "#e3e1da")}
+POOL = {"sobol": ("Sobol point", "#e3e1da"),
+        "perturb_all": ("a best point, every coordinate perturbed", "#b0aea6"),
+        "raasp": ("a best point, a random subset perturbed", "#52514e")}
 ITERATION = "BO iteration t"
 SEEDS = "lines: median over seeds; bands: 95 % bootstrap interval over seeds"
 DRAWS = "draws the loop used, not a posterior; many NUTS fits failed the convergence check"
+REPLAY = "replays of the acquisition optimizer: one draw of its randomness on the draws the loop used"
 
 
 class Skip(Exception):
@@ -392,9 +397,121 @@ def infogain_ratio(tables: Path, out: Path) -> None:
            f"{SEEDS}", method_keys(table))
 
 
+# --- the acquisition replays ---
+
+
+def _replay_rows(tables: Path, quantities: Iterable[str], over_t: bool) -> pd.DataFrame:
+    """The rows of `acq_by_group` for `quantities`: a run's mean over t if `over_t`, else those per t."""
+    table = load(tables, "acq_by_group")
+    table = table[table.quantity.isin(tuple(quantities)) & ((table.t.astype(str) == "all") == over_t)]
+    if table.empty:
+        raise Skip(f"acq_by_group.csv has no {' or '.join(quantities)}")
+    return table if over_t else table.assign(t=table.t.astype(int))
+
+
+def _method_axis(ax, methods: list[str]) -> None:
+    ax.set_xticks(range(len(methods)), [SHORT[m] for m in methods], rotation=90)
+    ax.set_xlim(-0.6, len(methods) - 0.4)
+    ax.grid(axis="x", visible=False)
+    ax.set_axisbelow(True)
+
+
+def displacement_by_group(tables: Path, out: Path) -> None:
+    table = _replay_rows(tables, ("share_moved", "share_moved_to_bound"), over_t=True)
+    methods = [method for method in METHODS if (table.method == method).any()]
+    groups = {"active": "active:\nshare moved", "inactive": "inactive:\nshare moved"}
+    fig, axes, scopes = panels(table, common.FAMILIES, groups.values(), sharey=True)
+    for i, group in enumerate(groups):
+        for ax, scope in zip(axes[i], scopes):
+            rows = table[(table.family == scope) & (table.group == group)]
+            moved, to_bound = (rows[rows.quantity == quantity].set_index("method").reindex(methods)
+                               for quantity in ("share_moved", "share_moved_to_bound"))
+            ax.bar(range(len(methods)), moved["median"], color=[COLOR[m] for m in methods], width=0.7,
+                   alpha=0.75)
+            ax.vlines(range(len(methods)), moved.low, moved.high, color="#1a1a1a", lw=1.0)
+            ax.plot(range(len(methods)), to_bound["median"], "x", color="#1a1a1a", ms=5)
+            _method_axis(ax, methods)
+            ax.set_ylim(-0.03, 1.03)
+    finish(fig, axes, out, "displacement_by_group",
+           "Share of a group's coordinates that L-BFGS-B moved by more than 1e-6 from the start\n"
+           f"{REPLAY}\nmean over a run's replayed t; bars: median over seeds; lines: 95 % bootstrap "
+           "interval over seeds",
+           [*(Patch(color=COLOR[m], alpha=0.75, label=SHORT[m]) for m in methods),
+            Line2D([], [], color="#1a1a1a", marker="x", ls="", label="moved onto 0 or 1")], xlabel=None)
+
+
+def pool_provenance(tables: Path, out: Path) -> None:
+    table = load(tables, "acq_per_replay")
+    methods = [method for method in METHODS if (table.method == method).any()]
+    ts = sorted(table.t.unique())
+    fig, axes = plt.subplots(2, len(ts), sharex=True, sharey=True, squeeze=False, layout="constrained",
+                             figsize=(max(8.0, 2.4 * len(ts)), 5.7))
+    winners = {kind: (table.winner_kind == kind).astype(float) for kind in POOL}
+    starts = {kind: table[f"start_{kind}"] for kind in POOL}
+    for row, label, shares in zip(axes, ("share of the starts", "share of the winners"), (starts, winners)):
+        row[0].set_ylabel(label)
+        for ax, t in zip(row, ts):
+            bottom = 0.0
+            for kind, (_, color) in POOL.items():
+                share = shares[kind][table.t == t].groupby(table.method).mean().reindex(methods).fillna(0.0)
+                ax.bar(range(len(methods)), share, bottom=bottom, color=color, width=0.75)
+                bottom = bottom + share.to_numpy()
+            _method_axis(ax, methods)
+    for ax, t in zip(axes[0], ts):
+        ax.set_title(f"t = {t}")
+    finish(fig, axes, out, "pool_provenance",
+           "Part of the candidate pool that the five starts and the winning restart came from\n"
+           f"{REPLAY}\nbars: share among the replays of all families and seeds, a description without "
+           "an interval",
+           [Patch(color=color, label=label) for label, color in POOL.values()], xlabel=None)
+
+
+def lbfgs_iterations(tables: Path, out: Path) -> None:
+    table = _replay_rows(tables, ("nit_mean",), over_t=False)
+    fig, axes, scopes = panels(table, common.FAMILIES, ["L-BFGS-B iterations\nper restart"])
+    for ax, scope in zip(axes[0], scopes):
+        for method in METHODS:
+            draw(ax, table[table.family == scope], method)
+    finish(fig, axes, out, "lbfgs_iterations",
+           f"Iterations of the acquisition optimizer, mean over the five restarts\n{REPLAY}\n{SEEDS}",
+           method_keys(table))
+
+
+def gradient_vs_relevance(tables: Path, out: Path) -> None:
+    table = _replay_rows(tables, ("grad_stored", "spearman_grad_relevance"), over_t=True)
+    methods = [method for method in METHODS if (table.method == method).any()]
+    fig, axes, scopes = panels(table, common.FAMILIES, [
+        "median absolute\ngradient per coordinate", "rank correlation of\ngradient and relevance"])
+    for j, scope in enumerate(scopes):
+        rows = table[table.family == scope]
+        gradients = rows[(rows.quantity == "grad_stored") & (rows["median"] > 0)]
+        axes[0, j].set_yscale("log", nonpositive="clip")
+        for x, method in enumerate(methods):
+            for group, shift, face in (("active", -0.15, COLOR[method]), ("inactive", 0.15, "none")):
+                own = gradients[(gradients.method == method) & (gradients.group == group)]
+                for _, row in own.iterrows():
+                    axes[0, j].vlines(x + shift, row.low, row.high, color=COLOR[method], lw=1.4)
+                    axes[0, j].plot(x + shift, row["median"], "o", color=COLOR[method], mfc=face, ms=5)
+            ranks = rows[(rows.quantity == "spearman_grad_relevance") & (rows.method == method)]
+            _intervals(axes[1, j], [(x, row["median"], row.low, row.high) for _, row in ranks.iterrows()],
+                       method)
+        for ax in axes[:, j]:
+            _method_axis(ax, methods)
+    finish(fig, axes, out, "gradient_vs_relevance",
+           "Gradient of the acquisition value at the stored query, and its rank correlation with the "
+           f"median relevance\n{DRAWS}\nmean over a run's replayed t; points: median over seeds; lines: "
+           "95 % bootstrap interval over seeds; a median gradient of 0 is not shown\n"
+           "oracle_S has neither gradient nor relevance off the active set, so its correlation is high by "
+           "construction",
+           [Line2D([], [], color=MUTED, marker="o", ls="", label="active"),
+            Line2D([], [], color=MUTED, marker="o", mfc="none", ls="", label="inactive"),
+            *method_keys(table)], xlabel=None)
+
+
 FIGURES: tuple[Callable[[Path, Path], None], ...] = (
     boundary_by_iteration, boundary_bencher, inheritance, otsd_ratio, otsd_bencher, sampler_by_iteration,
-    hyper_trajectories, hyper_trajectories_bencher, contraction, regret_vs_size, infogain_ratio)
+    hyper_trajectories, hyper_trajectories_bencher, contraction, regret_vs_size, infogain_ratio,
+    displacement_by_group, pool_provenance, lbfgs_iterations, gradient_vs_relevance)
 
 
 def main(argv: list[str] | None = None) -> int:
