@@ -393,10 +393,11 @@ def test_merge_and_crosschecks(kernel_dim, tmp_path):
                                                 "passed", "note"]
     stored = {cell: found["prior_offdiag_within_stored_range", f"{cell}/D100/n20"]
               for cell in common.CELL_DIRS}
-    # 0.2 lies below the stored range 0.25 to 0.4; the others lie in it, 0.4 on its edge.
-    assert [stored[cell]["passed"] for cell in common.CELL_DIRS] == ["1", "0", "1", "1"]
-    assert stored["product-amplitude"]["expected"] == "0.25 to 0.4"
-    assert "not an identity" in stored["product-amplitude"]["note"]
+    # Never judged: 0.2 lies below the stored range and 0.3 in it, and both rows only say so.
+    assert [stored[cell]["value"] for cell in common.CELL_DIRS[1:3]] == ["0.2", "0.3"]
+    for row in stored.values():
+        assert (row["expected"], row["passed"]) == ("0.25 to 0.4", "")
+        assert "not an identity" in row["note"] and "the 4 stored fits at t = 20" in row["note"]
     row = found["dense_collapse", "product-lengthscale/dense/ell0=0.1/D1000/n100"]
     assert (float(row["value"]), row["passed"]) == (0.995, "1")
     for D in (10, 1000):

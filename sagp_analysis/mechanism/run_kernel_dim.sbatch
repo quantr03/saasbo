@@ -13,7 +13,7 @@
 # $OUT/parts_kernel_dim/. No run is read. run_kernel_dim_figures.sbatch makes the tables. Submit from
 # $REPO, the worktree of feat/mechanism-analyses, so that logs/ resolves:
 #   cd $WRKDIR/saasbo-mechanism && mkdir -p logs
-# Smoke (additive-amplitude, D = 10 and 100, one repetition; writes to out/smoke-<stamp>/):
+# Smoke (additive-amplitude, D = 10 and 100, n = 20 and 100, one repetition; writes to out/smoke-<stamp>/):
 #   sbatch --export=ALL,REPO=$WRKDIR/saasbo-mechanism,STAMP=<stamp>,SMOKE=1 --array=0 sagp_analysis/mechanism/run_kernel_dim.sbatch
 # Full:
 #   sbatch --export=ALL,REPO=$WRKDIR/saasbo-mechanism,STAMP=<stamp> sagp_analysis/mechanism/run_kernel_dim.sbatch

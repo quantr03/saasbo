@@ -94,7 +94,9 @@ _DETERMINISTIC = {"a_sq", "kernel_inv_length_sq", "lengthscale"}  # the other si
 _SETTINGS = ("dense, sparse and prior are settings of the hyperparameters, not fits: the prior rows are "
              "prior draws, conditioned on no data.")
 _GRADIENT = ("The columns grad_lik_* are the gradient of the negative log marginal likelihood alone; its "
-             "values below about 1e-30 are not accurate, and a 0 means no more than that. The "
+             "values below about 1e-30 are not accurate, and a 0 means no more than that. The lengthscale site "
+             "is kernel_ell for the amplitude cells, and _kernel_inv_length_sq for the lengthscale cells: half the "
+             "gradient in the log lengthscale, with the opposite sign. The "
              "columns grad_abs_mean__* and grad_share_below_1e-12__* are that of the whole potential NUTS uses, "
              "which includes the prior and so does not vanish where the data say nothing: the prior's part at "
              "any D is log(ell0) / 1.5^2 for kernel_ell and, for a local scale, 0 on the relevant and -1 on the "
@@ -109,7 +111,8 @@ NOTES = {
                        "are correlated, which keeps the additive kernels in the dense setting further from "
                        "diagonal than on independent points.",
     "crosschecks_kernel_dim": "Checks of the exploratory table kernel_dim_by_D against numbers known in "
-                              "advance; passed is empty where a check does not apply.",
+                              "advance; passed is empty where a check does not apply or is not one of pass "
+                              "or fail.",
 }
 
 
@@ -316,19 +319,19 @@ def _median(table: list[dict], quantity: str, **where) -> float | None:
 
 
 def stored_range_checks(table: list[dict], stored: list[dict[str, str]]) -> list[dict]:
-    """Per cell, the prior draws' off-diagonal statistic against the stored fits' at t = 20."""
-    note = ("exploratory plausibility check, not an identity: the stored fits are conditioned on data and "
-            "the prior draws are not; expected is the least and the greatest stored fit at t = 20, all families")
+    """Per cell, the prior draws' off-diagonal statistic beside the stored fits' at t = 20. Never judged."""
+    note = ("exploratory and informational, not an identity, so not judged: the stored fits are conditioned on "
+            "data and the prior draws are not")
     checks = []
     for cell in common.CELL_DIRS:
         value = _median(table, OFFDIAG, cell=cell, D=100, n=20, setting="prior")
         fits = [float(row[OFFDIAG]) for row in stored if (row["method"], row["t"]) == (cell, "20")]
-        judged = value is not None and bool(fits)
         checks.append(tier_a._check(
             "prior_offdiag_within_stored_range", f"{cell}/D100/n20", "" if value is None else value,
             f"{min(fits):.4g} to {max(fits):.4g}" if fits else "", "",
-            min(fits) <= value <= max(fits) if judged else None,
-            note if fits else f"no stored fits in infogain_per_fit.csv, so not judged; {note}"))
+            None, f"{note}; " + (
+                f"expected is the range of the {len(fits)} stored fits at t = 20, all families" if fits
+                else "no stored fits in infogain_per_fit.csv")))
     return checks
 
 
@@ -396,7 +399,8 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("--out", type=Path, required=True, help="the output directory")
         if name == "rows":
             command.add_argument("--cell", choices=common.CELL_DIRS, required=True)
-            command.add_argument("--smoke", action="store_true", help="D of 10 and 100, one repetition")
+            command.add_argument("--smoke", action="store_true",
+                                 help="D of 10 and 100, n of 20 and 100, one repetition")
     args = parser.parse_args(argv)
     if args.command == "rows":
         run_rows(args.out, args.cell, smoke=args.smoke)

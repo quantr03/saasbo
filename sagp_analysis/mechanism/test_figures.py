@@ -352,7 +352,9 @@ def test_the_heatmap_shows_the_dense_likelihood_gradient_of_each_cells_lengthsca
         "product-lengthscale", 1000, 0.1, "grad_lik_abs_mean___kernel_inv_length_sq") else row)
     figures.kernel_dim_heatmap(out / "tables", out / "figures")
     panels = axes()[:4]
-    assert "likelihood only; the prior's gradient is not included" in panels[0].figure.get_suptitle()
+    title = panels[0].figure.get_suptitle()
+    assert "likelihood only; the prior's gradient is not included" in title
+    assert "for the lengthscale cells: half the gradient in the log lengthscale" in title
     assert [ax.get_title() for ax in panels] == list(common.CELL_DIRS)
     for ax in panels:
         [image] = ax.images

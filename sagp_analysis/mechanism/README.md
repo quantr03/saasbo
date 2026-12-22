@@ -101,8 +101,8 @@ than the run's stops the command.
 
 compute how the kernel matrix and the gradient of the potential change as D grows from 10 to 1000. No
 stored run is read. `rows` takes one cell and writes `O/parts_kernel_dim/kernel_dim__C.csv`, a directory
-that `tier_a.py merge` does not read; `--smoke` takes D = 10 and 100 and one repetition. `merge` writes to
-`O/tables/`, from the parts that exist:
+that `tier_a.py merge` does not read; `--smoke` takes D = 10 and 100, n = 20 and 100 and one repetition.
+`merge` writes to `O/tables/`, from the parts that exist:
 
 - `kernel_dim`, one row per setting of the hyperparameters: `dense`, `sparse` and `prior`. The docstring
   of `kernel_dim.py` gives the values of every cell. They are set or drawn from the prior, never fitted.

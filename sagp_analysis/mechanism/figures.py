@@ -554,11 +554,12 @@ def kernel_dim_heatmap(tables: Path, out: Path) -> None:
     fig.colorbar(image, ax=axes[0].tolist(), extend="min" if low == floor else "neither",
                  label="log10 of the mean |gradient|")
     finish(fig, axes, out, "kernel_dim_heatmap",
-           "Gradient of the log marginal likelihood in the log lengthscales, all D coordinates equally "
+           "Gradient of the log marginal likelihood in the lengthscale parameters, all D coordinates equally "
            "relevant, n = 100\n"
            "likelihood only; the prior's gradient is not included\n"
-           "hyperparameters set, not fitted; median over the objectives; the lengthscale cells' gradient is in "
-           "the log local scale",
+           "in the log lengthscale for the amplitude cells; for the lengthscale cells: half the gradient in the "
+           "log lengthscale\n"
+           "hyperparameters set, not fitted; median over the objectives",
            [Patch(color="#b0aea6", label="computed as 0: below about 1e-30")], xlabel="dimension D")
 
 
