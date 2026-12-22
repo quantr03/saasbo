@@ -18,7 +18,8 @@
 # Full, into the stamp of the Tier A tables:
 #   sbatch --dependency=afterok:<replay id> --export=ALL,REPO=$WRKDIR/saasbo-mechanism,STAMP=<stamp> sagp_analysis/mechanism/run_acq_tables.sbatch
 # REPLAYS, RUNS and OUT override the roots read and the directory written (SMOKE=1 fixes REPLAYS and
-# OUT); the replays and the runs are only read. FIG_PY overrides the interpreter of the figures, which
+# OUT); the replays and the runs are only read, and OUT may not lie in a checkout that holds runs. The
+# check replays_found fails if a run of the campaign lacks a replay: acq_missing.csv names them. FIG_PY overrides the interpreter of the figures, which
 # need pandas and matplotlib.
 set -eo pipefail
 
@@ -35,7 +36,9 @@ fi
 RUNS="${RUNS:-$WRKDIR/saasbo/runs}"
 SMOKE="${SMOKE:-0}"
 FIG_PY="${FIG_PY:-$WRKDIR/sagp_analysis/2026-09-12-1428/venv/bin/python}"
+SUBSET=
 if [ "$SMOKE" = 1 ]; then
+    SUBSET=--subset  # the smoke replays are a few of the campaign's, so their number is not judged
     REPLAYS="$REPO/runs_mech/smoke/acq_replay"
     OUT="$REPO/sagp_analysis/mechanism/out/smoke-$STAMP"
 else
@@ -45,6 +48,14 @@ else
         echo "$OUT holds no tables/: STAMP must name the output of the Tier A jobs" >&2
         exit 2
     fi
+    for shared in "$WRKDIR/saasbo" "$WRKDIR/saasbo-bencher"; do
+        case "$(readlink -f "$OUT")/" in
+            "$(readlink -f "$shared")"/*)
+                echo "OUT=$OUT lies in $shared, a checkout that holds runs" >&2
+                exit 2
+                ;;
+        esac
+    done
 fi
 
 export OMP_NUM_THREADS=$SLURM_CPUS_PER_TASK OPENBLAS_NUM_THREADS=$SLURM_CPUS_PER_TASK MKL_NUM_THREADS=$SLURM_CPUS_PER_TASK
@@ -55,7 +66,7 @@ set -u
 echo "node: $(hostname)  start: $(date -Is)  repo: $REPO at $(git -C "$REPO" rev-parse --short HEAD)"
 
 cd "$REPO"
-python sagp_analysis/mechanism/acq_tables.py --replays "$REPLAYS" --runs "$RUNS" --repo "$REPO" --out "$OUT"
+python sagp_analysis/mechanism/acq_tables.py --replays "$REPLAYS" --runs "$RUNS" --repo "$REPO" --out "$OUT" $SUBSET
 python sagp_analysis/mechanism/report.py --out "$OUT" --repo "$REPO"
 "$FIG_PY" sagp_analysis/mechanism/figures.py "$OUT"
 echo "end: $(date -Is)"

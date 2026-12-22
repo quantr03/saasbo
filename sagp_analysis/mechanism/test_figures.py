@@ -76,7 +76,7 @@ def out(tmp_path):
                              "low": 0.2, "high": 0.7} for f in FAMILIES for m in METHODS)],
         "infogain_by_t": rows(FAMILIES, CELLS, ("ratio", "share_fits_ok"), t=TS),
         "acq_by_group": [
-            *rows(FAMILIES, MODELS, ("share_moved", "share_moved_to_bound", "grad_stored"),
+            *rows(FAMILIES, MODELS, ("share_moved", "share_moved_to_bound", "grad_start", "grad_stored"),
                   t=(*TS, "all"), group=("active", "inactive")),
             *rows(FAMILIES, MODELS, ("nit_mean", "spearman_grad_relevance"), t=(*TS, "all"),
                   group=("all",))],
@@ -246,9 +246,23 @@ def test_a_zero_gradient_is_left_out_of_the_log_axis(out, axes):
     set_rows(out, "acq_by_group", lambda row: {**row, "median": 0.0, "low": 0.0, "high": 0.0}
              if (row["method"], row["group"]) == ("oracle_S", "inactive") else row)
     figures.gradient_vs_relevance(out / "tables", out / "figures")
-    gradients, ranks = axes()[:2], axes()[2:]
+    gradients, ranks = axes()[:4], axes()[4:]
     for ax in gradients:
         assert ax.get_yscale() == "log" and ax.get_ylim()[0] > 1e-3
         assert sum(len(line.get_xdata()) for line in ax.lines) == 2 * len(MODELS) - 1
     for ax in ranks:
         assert ax.get_yscale() == "linear"
+
+
+def test_the_gradient_figure_shows_what_aq_act_reads_and_the_stored_query(out, axes):
+    value = {"grad_start": 0.2, "grad_stored": 0.7, "spearman_grad_relevance": 0.4}
+    set_rows(out, "acq_by_group", lambda row: {
+        **row, "median": value.get(row["quantity"], 0.5) if row["t"] == "all" else 0.9})
+    figures.gradient_vs_relevance(out / "tables", out / "figures")
+    assert len(axes()) == 6  # three rows on two families
+    for k, expected in enumerate((0.2, 0.7, 0.4)):
+        for ax in axes()[2 * k:2 * k + 2]:
+            assert {y for line in ax.lines for y in line.get_ydata()} == {expected}
+    labels = [ax.get_ylabel() for ax in axes()[::2]]
+    assert "starts" in labels[0] and "AQ-act" in labels[0]
+    assert "stored query" in labels[1] and "AQ-act" not in labels[1]

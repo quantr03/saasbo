@@ -72,7 +72,7 @@ apply, for example because the merge does not cover all families.
 
 ## The Tier B tables
 
-    python sagp_analysis/mechanism/acq_tables.py --replays R --runs RUNS --repo P --out O
+    python sagp_analysis/mechanism/acq_tables.py --replays R --runs RUNS --repo P --out O [--subset]
 
 reads the records that `experiments/acq_replay.py` wrote under `R`, and the replayed runs under `RUNS`
 for their coordinate groups and relevance. `O` may lie in neither. It adds to `O/tables/`:
@@ -83,13 +83,16 @@ for their coordinate groups and relevance. `O` may lie in neither. It adds to `O
   defines every quantity. Rows with `t = all` hold a run's mean over its replayed iterations, and the
   claims AQ-flat and AQ-act read those.
 - `acq_by_group_reproduced`, the same over the replays that returned the stored query.
+- `acq_missing`, the replays that should exist and do not, by run; absent if there is none.
 - `crosschecks_acq` and `notes_acq`, which `report.py` reads beside `crosschecks` and `notes`. They are
   files of their own because `tier_a.py merge` rewrites those two.
 
 A replay is one draw of the optimizer's randomness on the draws the loop used. It is not the stored query
 unless `reproduced`. `reproduced_any` says that some restart ended at the stored query, which happens
 without `reproduced` where restarts tie in coordinates the model is flat in, above all for `oracle_S`.
-An iteration without a record is counted in the check `replays_found`. A record of another configuration
+The check `replays_found` expects every iteration to be replayed of every run of the campaign under `RUNS`,
+except those whose fit raised, and fails if one has no record. `--subset` leaves it unjudged, for a smoke
+run of the replays. A record of another configuration
 than the run's stops the command.
 
 ## Tests

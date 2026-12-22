@@ -15,11 +15,11 @@ The record `arrays()`, five restarts and three draws:
 - The draws' shares of the improvement are 0.5, 0.25, 0.25. Times the draws' gradients at the stored
   query they are, for coordinates 0..5,
 
-      draw 0    1     3    -1    0    -2    -1
-      draw 1    0     0    -1    0    -1    -3
+      draw 0    1     3    -1    0    -2    -0.5
+      draw 1    0     0    -1    0    -1    -3.5
       draw 2    0     3    -2    0     0     0
       sum       1     6    -4    0    -3    -4
-      largest   1    1/2   1/2  none  2/3   3/4   (its absolute value over the sum of these)
+      largest   1    1/2   1/2  none  2/3   7/8   (its absolute value over the sum of these)
 
 - The stored query is (1, 1, 0, 0, 0.5, 1), row t = 4 of the fixture's `additive-amplitude`, seed 0.
 """
@@ -49,8 +49,8 @@ TS = (4, 7)
 INACTIVE = [0, 2, 3, 5]
 X_STORED = np.array([1.0, 1.0, 0.0, 0.0, 0.5, 1.0])
 WEIGHT = np.array([0.5, 0.25, 0.25])
-WEIGHTED = np.array([[1.0, 3.0, -1.0, 0.0, -2.0, -1.0],
-                     [0.0, 0.0, -1.0, 0.0, -1.0, -3.0],
+WEIGHTED = np.array([[1.0, 3.0, -1.0, 0.0, -2.0, -0.5],
+                     [0.0, 0.0, -1.0, 0.0, -1.0, -3.5],
                      [0.0, 3.0, -2.0, 0.0, 0.0, 0.0]])
 
 
@@ -107,8 +107,8 @@ def labels(run, repo):
     return fixture.x_star(run.seed), ()
 
 
-def make_tables(replays, runs, out, ts=TS, labels=labels):
-    argv = ["--replays", str(replays), "--runs", str(runs), "--repo", str(REPO), "--out", str(out)]
+def make_tables(replays, runs, out, *options, ts=TS, labels=labels):
+    argv = ["--replays", str(replays), "--runs", str(runs), "--repo", str(REPO), "--out", str(out), *options]
     assert acq_tables.main(argv, labels=labels, ts=ts) == 0
     return Path(out) / "tables"
 
@@ -193,8 +193,8 @@ def alone(tables):
     ("grad_end", {"inactive": 0.3, "active": 1.5}),
     # The medians of (1, 4, 0, 4) and of (6, 3).
     ("grad_stored", {"inactive": 2.5, "active": 4.5}),
-    # The medians of (1, 1/2, 3/4), without coordinate 3, and of (1/2, 2/3).
-    ("top_draw_share", {"inactive": 0.75, "active": 7 / 12}),
+    # The medians of (1, 1/2, 7/8), without coordinate 3, and of (1/2, 2/3).
+    ("top_draw_share", {"inactive": 0.875, "active": 7 / 12}),
     # Coordinates 0 (at 1, gradient 1) and 2 (at 0, gradient -4) point outward; 3 (0) and 5 (-4 at 1) do not.
     ("outward_at_bound", {"inactive": 2 / 4, "active": 1.0}),
     ("n_at_bound", {"inactive": 4, "active": 1, "active_opt_interior": 0}),
@@ -328,12 +328,14 @@ def test_without_a_reproduced_replay_an_earlier_table_is_removed(runs, tmp_path)
 
 def test_the_notes_say_what_a_replay_is(tables):
     notes = {row["table"]: row["note"] for row in read(tables / "notes_acq.csv")}
-    assert set(notes) == {"acq_per_replay", "acq_by_group", "acq_by_group_reproduced", "crosschecks_acq"}
+    assert set(notes) == {"acq_per_replay", "acq_by_group", "acq_by_group_reproduced", "crosschecks_acq",
+                          "acq_missing"}
     for name, note in notes.items():
         assert "xploratory" in note and "posterior" not in note.replace("not a posterior", "")
-        if name != "crosschecks_acq":
+        if name not in ("crosschecks_acq", "acq_missing"):
             assert "the draws the loop used" in note
             assert "one draw of the optimizer's randomness" in note
+    assert "each run averages its own reproduced t" in notes["acq_by_group_reproduced"]
 
 
 # --- refusals ---
@@ -365,8 +367,9 @@ def test_a_root_without_records_is_refused(runs, tmp_path):
 # --- the cross-checks ---
 
 
-def checks_of(runs, tmp_path, ts=TS):
-    return read(make_tables(tmp_path / "replays", runs, tmp_path / "out", ts=ts) / "crosschecks_acq.csv")
+def checks_of(runs, tmp_path, *options, ts=TS):
+    return read(make_tables(tmp_path / "replays", runs, tmp_path / "out", *options, ts=ts)
+                / "crosschecks_acq.csv")
 
 
 def check(rows, name, **where):
@@ -413,16 +416,35 @@ def test_a_replay_without_a_logged_value_is_left_out_of_that_check_and_counted(r
     assert row["passed"] == "1" and "1 replays without a finite logged value" in row["note"]
 
 
-@pytest.mark.parametrize("found, n_runs, passed", [(1917, 480, 1), (1916, 480, 0), (1912, 479, "")])
-def test_replays_found_is_judged_on_the_whole_campaign(found, n_runs, passed):
-    # Three t had no draws because the fit raised: 480 * 4 - 3 = 1917.
-    row = acq_tables.found_check(found, n_runs, 4, n_raised=3, missing=[])
-    assert (row["value"], row["expected"], row["passed"]) == (found, n_runs * 4 - 3, passed)
+# The runs of `fixture.build` with a model, and the `oracle_S` run: 9 runs, so 18 (run, t) at two t.
+CAMPAIGN = [*((family, method, seed) for family in fixture.FAMILIES for method in (AA, DSP)
+              for seed in fixture.SEEDS), ("aligned3", ORACLE, 0)]
+GONE = ("aligned10", AA, 1)
+
+
+@pytest.mark.parametrize("gone, options, found, passed", [
+    (None, (), 18, "1"), (GONE, (), 16, "0"), (GONE, ("--subset",), 16, ""), (None, ("--subset",), 18, ""),
+])
+def test_replays_found_counts_the_runs_without_a_replay_directory(
+        runs, tmp_path, gone, options, found, passed):
+    for run in CAMPAIGN:
+        for t in TS if run != gone else ():
+            write_record(tmp_path / "replays", *run, t)
+    row = check(checks_of(runs, tmp_path, *options), "replays_found")
+    assert (row["value"], row["expected"], row["passed"]) == (str(found), "18", passed)
+    assert ("a subset was asked for" in row["note"]) == bool(options)
+    missing = tmp_path / "out" / "tables" / "acq_missing.csv"
+    assert missing.exists() == (gone is not None)
+    if gone:
+        assert "2 missing" in row["note"] and "1 runs without a replay directory" in row["note"]
+        assert f"aligned10/{AA}/seed01/t4 aligned10/{AA}/seed01/t7" in row["note"]
+        assert [tuple(r.values()) for r in read(missing)] == [
+            ("aligned10", AA, "1", t, "no replay directory") for t in ("4", "7")]
 
 
 def test_a_missing_record_is_counted_and_a_raised_fit_is_not_expected(runs, tmp_path):
-    # The fit of t = 5 raised in this dsp_map run (`fixture.ABSENT_SAMPLE`), and has no record.
-    write_record(tmp_path / "replays", "aligned3", DSP, 0, 4)
+    # The fit of t = 5 raised in the dsp_map run `fixture.ABSENT_SAMPLE`: 9 * 2 - 1 = 17 are expected,
+    # whether or not that run has a replay directory.
     write_record(tmp_path / "replays", "aligned3", AA, 0, 4)
     folder = write_record(tmp_path / "replays", "aligned3", AA, 1, 4)
     (folder / "t004.npz").unlink()  # a row without its npz is no record
@@ -430,9 +452,24 @@ def test_a_missing_record_is_counted_and_a_raised_fit_is_not_expected(runs, tmp_
         handle.write("5,5,additive/amp")  # nor is a torn row
     np.savez(folder / "t005.npz", **arrays())
     row = check(checks_of(runs, tmp_path, ts=(4, 5)), "replays_found")
-    assert (row["value"], row["expected"], row["passed"]) == ("2", "5", "")
-    assert f"aligned3/{AA}/seed00/t5" in row["note"] and f"aligned3/{AA}/seed01/t4" in row["note"]
-    assert f"{DSP}/seed00/t5" not in row["note"]
+    assert (row["value"], row["expected"], row["passed"]) == ("1", "17", "0")
+    assert "16 missing" in row["note"] and "7 runs without a replay directory" in row["note"]
+    missing = read(tmp_path / "out" / "tables" / "acq_missing.csv")
+    assert len(missing) == 16
+    where = dict(family="aligned3", method=AA)
+    assert pick(missing, "reason", seed=0, t=5, **where) == ["no record"]
+    assert pick(missing, "t", seed=1, **where) == ["4", "5"]
+    assert pick(missing, "t", family="aligned3", method=DSP, seed=0) == ["4"]
+    write_record(tmp_path / "replays", "aligned3", DSP, 0, 4)
+    row = check(checks_of(runs, tmp_path, ts=(4, 5)), "replays_found")
+    assert (row["value"], row["expected"]) == ("2", "17")
+
+
+def test_the_note_names_the_first_missing_replays_only():
+    missing = [{"family": "f", "method": "m", "seed": 0, "t": t, "reason": "no record"} for t in range(12)]
+    note = acq_tables.found_check(5, 17, missing, n_raised=3, subset=False)["note"]
+    assert "12 missing" in note and "acq_missing.csv" in note
+    assert "f/m/seed00/t9" in note and "f/m/seed00/t10" not in note
 
 
 @pytest.mark.parametrize("error, passed", [(3e-8, "1"), (1.2e-7, "0")])

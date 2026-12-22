@@ -1,16 +1,18 @@
 """The Tier B tables: what the acquisition optimizer did per coordinate group, from the replay records.
 
-    python acq_tables.py --replays R --runs RUNS --repo P --out O
+    python acq_tables.py --replays R --runs RUNS --repo P --out O [--subset]
 
 reads the records that `experiments/acq_replay.py` wrote, `R/<family>/<method>/seed##/t###.npz` and
 `acq_replay.csv`, and beside them the replayed runs of `RUNS`, for the coordinate groups and the
 relevance. It writes into `O/tables/`: `acq_per_replay`, `acq_by_group`, `acq_by_group_reproduced`,
-`crosschecks_acq` and `notes_acq`. The Tier A tables of `O` stay as they are. The analyses are
+`acq_missing`, `crosschecks_acq` and `notes_acq`. The Tier A tables of `O` stay as they are. The analyses are
 exploratory, outside the preregistered SQ1 to SQ3, and `NOTES` says how far each table can be read.
 
-The replays and the runs are only read. A t of a run without a complete row and its npz is counted, in
-the check `replays_found`; a record made from a run of another configuration is refused, and so is a run
-that `common.load_run` refuses.
+The replays and the runs are only read. Every run of the campaign that `RUNS` holds is expected to have a
+replay at each t of `REPLAY_T`, except where the run's fit raised. A (run, t) without a complete row and its
+npz is a row of `acq_missing`, also where the run has no replay directory, and fails the check
+`replays_found`. `--subset`, for a smoke run of the replays, leaves that check unjudged. A record made from
+a run of another configuration is refused, and so is a run that `common.load_run` refuses.
 
 `QUANTITIES` are one number per replay and coordinate group, of which "pair" means a (restart,
 coordinate) pair of the group:
@@ -69,7 +71,7 @@ PER_REPLAY = ("family", "method", "seed", "t", "spearman_grad_relevance", "nit_m
               "winner_kind", *(f"start_{kind}" for kind in KINDS), "reproduced", "reproduced_any",
               "n_pools", "acq_value_diff", "wall_s", "device", "source_device", "share_fits_ok")
 BY = ("family", "method", "t", "group")
-N_RUNS = len(common.FAMILIES) * len(tier_a.MODEL_METHODS) * tier_a.N_SEEDS
+NO_DIRECTORY = "no replay directory"
 
 _REPLAY = ("A replay re-runs the acquisition optimizer on the draws the loop used, not a posterior. Its "
            "pool, starts and ends are one draw of the optimizer's randomness, and speak of the stored query "
@@ -84,7 +86,11 @@ NOTES = {
                     f"mean over a run's replayed iterations. {_REPLAY} {_GRADIENT} {_ORACLE} The rows of "
                     "model_active and model_inactive depend on the same draws, through p_active.",
     "acq_by_group_reproduced": "Exploratory. The table acq_by_group again, over the replays that returned "
-                               f"the stored query; n_seeds counts the runs with one. {_REPLAY}",
+                               f"the stored query; n_seeds counts the runs with one. At t = all each run "
+                               "averages its own reproduced t, so two methods may average different t. "
+                               f"{_REPLAY}",
+    "acq_missing": "Exploratory analyses: the iterations that should have a replay and have no record, by "
+                   "run, so that the replays can be resubmitted.",
     "crosschecks_acq": "Checks of the exploratory replay tables against facts known in advance; passed is "
                        "empty where a check does not apply.",
 }
@@ -265,43 +271,54 @@ def acq_value_checks(errors: list[dict]) -> list[dict]:
     return table
 
 
-def found_check(found: int, n_runs: int, n_ts: int, n_raised: int, missing: list[str]) -> dict:
-    """The replays found of those expected from the `n_runs` runs that have a replay directory.
+def found_check(found: int, expected: int, missing: list[dict], *, n_raised: int, subset: bool) -> dict:
+    """The replays found of those expected from every run of the campaign, replayed or not.
 
-    Judged only if that is every run of the campaign, since the records do not say which were asked for.
+    `missing` holds the rows of `acq_missing`. With `subset` the row is not judged, since fewer replays
+    were asked for than the campaign has.
     """
-    expected = n_runs * n_ts - n_raised
-    note = (f"{n_runs} of the campaign's {N_RUNS} runs have a replay directory, and only all of them are "
-            f"judged; {n_raised} t not expected, as the run's fit raised")
+    names = [f"{row['family']}/{row['method']}/seed{row['seed']:02d}/t{row['t']}" for row in missing]
+    without = {(row["family"], row["method"], row["seed"]) for row in missing
+               if row["reason"] == NO_DIRECTORY}
+    note = f"{n_raised} t not expected, as the run's fit raised"
     if missing:
-        note += f"; {len(missing)} missing, the first: {' '.join(missing[:10])}"
+        note += (f"; {len(missing)} missing, all in acq_missing.csv, the first: {' '.join(names[:10])}; "
+                 f"{len(without)} runs without a replay directory")
+    if subset:
+        note = f"a subset was asked for, so not judged; {note}"
     return tier_a._check("replays_found", "all", found, expected, 0,
-                         found == expected if n_runs == N_RUNS else None, note)
+                         None if subset else found == expected, note)
 
 
 def run_acq_tables(
     replays: Path, runs: Path, out: Path, repo: Path, *,
-    labels: tier_a.Labels = common.labels_for, ts: tuple[int, ...] = REPLAY_T,
+    subset: bool = False, labels: tier_a.Labels = common.labels_for, ts: tuple[int, ...] = REPLAY_T,
 ) -> None:
-    """Write the tables of every replay found. `ts` are the iterations a run is expected to have."""
+    """Write the tables of every replay found. `ts` are the iterations a run is expected to have, and
+    `subset` says that not all of them were asked for."""
     common.guard_out(out, runs, replays)
     per_replay, per_group, errors = [], [], []
-    n_runs, n_raised, missing = 0, 0, []
+    n_expected, n_raised, missing = 0, 0, []
     for family, method, seed in itertools.product(
             common.FAMILIES, tier_a.MODEL_METHODS, range(tier_a.N_SEEDS)):
         name = Path(family, method, f"seed{seed:02d}")
-        if not (Path(replays) / name).is_dir():
+        replay_dir, replayed = Path(replays) / name, (Path(replays) / name).is_dir()
+        if not replayed and not (Path(runs) / name).is_dir():
             continue
         run = common.load_run(Path(runs) / name)
-        x_star, pairs = labels(run, repo)
-        rows = run_rows(run, Path(replays) / name, common.coordinate_groups(run, x_star, pairs=pairs))
-        for table, own in zip((per_replay, per_group, errors), rows):
-            table += own
-        n_runs += 1
-        absent = set(ts) - {row["t"] for row in rows[0]}
-        raised = {t for t in absent if fit_raised(run, t)}
+        found = set()
+        if replayed:
+            x_star, pairs = labels(run, repo)
+            rows = run_rows(run, replay_dir, common.coordinate_groups(run, x_star, pairs=pairs))
+            for table, own in zip((per_replay, per_group, errors), rows):
+                table += own
+            found = {row["t"] for row in rows[0]}
+        raised = {t for t in ts if fit_raised(run, t)}
         n_raised += len(raised)
-        missing += [f"{name}/t{t}" for t in sorted(absent - raised)]
+        n_expected += len(ts) - len(raised)
+        missing += [{"family": family, "method": method, "seed": seed, "t": t,
+                     "reason": "no record" if replayed else NO_DIRECTORY}
+                    for t in ts if t not in found | raised]
     if not per_replay:
         raise FileNotFoundError(f"no replay record under {replays}")
 
@@ -315,9 +332,11 @@ def run_acq_tables(
         "acq_per_replay": [{column: row[column] for column in PER_REPLAY} for row in per_replay],
         "acq_by_group": by_group(per_replay, per_group),
         "acq_by_group_reproduced": by_group(kept(per_replay), kept(per_group)),
+        "acq_missing": missing,
         "crosschecks_acq": [
             *acq_value_checks(errors),
-            found_check(sum(row["t"] in ts for row in per_replay), n_runs, len(ts), n_raised, missing),
+            found_check(sum(row["t"] in ts for row in per_replay), n_expected, missing,
+                        n_raised=n_raised, subset=subset),
             _largest("gradient_identity", "all", {row["where"]: row["identity"] for row in errors}, 1e-8,
                      "the draws' weighted gradients against their sum, relative to the largest gradient"),
             _largest("oracle_gradient_zero_off_S", "oracle_S",
@@ -327,7 +346,7 @@ def run_acq_tables(
     tables["notes_acq"] = [{"table": name, "note": NOTES[name]} for name in tables if tables[name]]
     for name, rows in tables.items():
         tier_a.write_table(Path(out) / "tables" / f"{name}.csv", rows)
-    print(f"{len(per_replay)} replays of {n_runs} runs; {len(missing)} (run, t) without a record, "
+    print(f"{len(per_replay)} replays, {n_expected} expected; {len(missing)} (run, t) without a record, "
           f"{n_raised} without draws", flush=True)
 
 
@@ -340,8 +359,10 @@ def main(
     parser.add_argument("--runs", type=Path, required=True, help="the root of the replayed runs")
     parser.add_argument("--repo", type=Path, required=True, help="the repository root")
     parser.add_argument("--out", type=Path, required=True, help="the output directory, given tables/")
+    parser.add_argument("--subset", action="store_true",
+                        help="fewer replays than the campaign's were asked for: do not judge their number")
     args = parser.parse_args(argv)
-    run_acq_tables(args.replays, args.runs, args.out, args.repo, labels=labels, ts=ts)
+    run_acq_tables(args.replays, args.runs, args.out, args.repo, subset=args.subset, labels=labels, ts=ts)
     return 0
 
 

@@ -478,29 +478,33 @@ def lbfgs_iterations(tables: Path, out: Path) -> None:
 
 
 def gradient_vs_relevance(tables: Path, out: Path) -> None:
-    table = _replay_rows(tables, ("grad_stored", "spearman_grad_relevance"), over_t=True)
+    table = _replay_rows(tables, ("grad_start", "grad_stored", "spearman_grad_relevance"), over_t=True)
     methods = [method for method in METHODS if (table.method == method).any()]
     fig, axes, scopes = panels(table, common.FAMILIES, [
-        "median absolute\ngradient per coordinate", "rank correlation of\ngradient and relevance"])
+        "|gradient| at the starts\n(what AQ-act reads)", "|gradient| at the\nstored query",
+        "rank correlation of\nthe latter and relevance"])
     for j, scope in enumerate(scopes):
         rows = table[table.family == scope]
-        gradients = rows[(rows.quantity == "grad_stored") & (rows["median"] > 0)]
-        axes[0, j].set_yscale("log", nonpositive="clip")
+        for ax, quantity in zip(axes[:2, j], ("grad_start", "grad_stored")):
+            gradients = rows[(rows.quantity == quantity) & (rows["median"] > 0)]
+            ax.set_yscale("log", nonpositive="clip")
+            for x, method in enumerate(methods):
+                for group, shift, face in (("active", -0.15, COLOR[method]), ("inactive", 0.15, "none")):
+                    own = gradients[(gradients.method == method) & (gradients.group == group)]
+                    for _, row in own.iterrows():
+                        ax.vlines(x + shift, row.low, row.high, color=COLOR[method], lw=1.4)
+                        ax.plot(x + shift, row["median"], "o", color=COLOR[method], mfc=face, ms=5)
         for x, method in enumerate(methods):
-            for group, shift, face in (("active", -0.15, COLOR[method]), ("inactive", 0.15, "none")):
-                own = gradients[(gradients.method == method) & (gradients.group == group)]
-                for _, row in own.iterrows():
-                    axes[0, j].vlines(x + shift, row.low, row.high, color=COLOR[method], lw=1.4)
-                    axes[0, j].plot(x + shift, row["median"], "o", color=COLOR[method], mfc=face, ms=5)
             ranks = rows[(rows.quantity == "spearman_grad_relevance") & (rows.method == method)]
-            _intervals(axes[1, j], [(x, row["median"], row.low, row.high) for _, row in ranks.iterrows()],
+            _intervals(axes[2, j], [(x, row["median"], row.low, row.high) for _, row in ranks.iterrows()],
                        method)
         for ax in axes[:, j]:
             _method_axis(ax, methods)
     finish(fig, axes, out, "gradient_vs_relevance",
-           "Gradient of the acquisition value at the stored query, and its rank correlation with the "
-           f"median relevance\n{DRAWS}\nmean over a run's replayed t; points: median over seeds; lines: "
-           "95 % bootstrap interval over seeds; a median gradient of 0 is not shown\n"
+           "Gradient of the acquisition value, median over a group's coordinates, and its rank correlation "
+           f"with the median relevance\n{DRAWS}; the starts are one draw of the optimizer's randomness\n"
+           "mean over a run's replayed t; points: median over seeds; lines: 95 % bootstrap interval over "
+           "seeds; a median gradient of 0 is not shown\n"
            "oracle_S has neither gradient nor relevance off the active set, so its correlation is high by "
            "construction",
            [Line2D([], [], color=MUTED, marker="o", ls="", label="active"),
