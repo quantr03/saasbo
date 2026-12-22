@@ -56,9 +56,13 @@ The noise-free values are the same for both seeds and families (F below), and y 
 and f - 0.01 at odd t. The largest y is at t = 6 for `additive-amplitude`, t = 7 for `dsp_map`, and
 t = 3 for `sobol`.
 
-Artifacts: `additive-amplitude` has 16-draw samples and a `coords.csv`; `dsp_map` has one-draw samples
-and a `coords.csv`, but at t = 5 of `aligned3`, seed 0, `samples/t005.npz` is absent; `sobol` has
-neither. `p_active` is 0.9375 on S and 0.0625 off it, except that coordinate 0 has 0.5 at t = 7.
+Artifacts: `additive-amplitude` has 16-draw samples and a `coords.csv`, `dsp_map` has one-draw samples
+and a `coords.csv`, and `sobol` has neither. At t = 5 of `aligned3`, `dsp_map`, seed 0 both attempts at
+the fit failed, and the files say so as the loop's do: `samples/t005.npz` and the six `coords.csv` rows
+are absent, the status is "excluded" in `iterations.csv` and in the checkpoint, `reason` holds the
+failure, `acq_value` and `acq_wall_s` are NaN and `fit_calls` is 2. In a real run the query of such an
+iteration is a Sobol point; here X keeps the hand-set row above, with its values at 0.0 and 1.0.
+`p_active` is 0.9375 on S and 0.0625 off it, except that coordinate 0 has 0.5 at t = 7.
 """
 from __future__ import annotations
 
@@ -74,7 +78,7 @@ SEEDS = (0, 1)
 D, T, N_INIT = 6, 8, 3
 S = (1, 4)
 F_STAR = {"aligned3": 1.0, "aligned10": 2.0}
-ABSENT_SAMPLE = ("aligned3", "dsp_map", 0, 5)  # family, method, seed, t
+ABSENT_SAMPLE = ("aligned3", "dsp_map", 0, 5)  # the failed fit: family, method, seed, t
 
 _DESIGN = [
     [0.25, 0.5, 0.75, 0.125, 0.375, 0.625],
@@ -159,7 +163,8 @@ def _write_run(run_dir: Path, family: str, method: str, seed: int) -> None:
     y = f + np.where(np.arange(T) % 2 == 0, 0.01, -0.01)
     label = method.replace("additive-", "additive/")
     is_cell, has_fit = method == "additive-amplitude", method != "sobol"
-    status = "excluded" if is_cell else "ok"
+    failed = [(family, method, seed, t) == ABSENT_SAMPLE for t in range(T)]
+    statuses = ["excluded" if is_cell or failed[t] else "ok" for t in range(N_INIT, T)]
 
     manifest = {
         "D": D, "T": T, "n_init": N_INIT, "family": family, "method": label, "seed": seed,
@@ -169,24 +174,27 @@ def _write_run(run_dir: Path, family: str, method: str, seed: int) -> None:
     }
     (run_dir / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     np.savez(run_dir / "checkpoint.npz", X=x, y=y, f=f, t_done=T - 1,
-             statuses=np.array([status] * (T - N_INIT), dtype="<U16"), config_hash="fixture")
+             statuses=np.array(statuses, dtype="<U16"), config_hash="fixture")
 
     with (run_dir / "iterations.csv").open("w", newline="") as handle:
         writer = csv.DictWriter(handle, ROW_FIELDS + tuple(f"x_{j}" for j in range(D)))
         writer.writeheader()
         for t in range(N_INIT, T):
             best_f = float(f[: t + 1].max())
+            reason = ("RuntimeError: the fit failed twice, on both seeds" if failed[t]
+                      else "r_hat_max 1.5 above 1.05, n_eff_min 6 below 50" if is_cell else "")
+            queried = has_fit and not failed[t]
             writer.writerow({
                 "t": t, "method": label, "family": family, "seed": seed,
                 "y": float(y[t]), "f": float(f[t]), "best_obs": float(y[: t + 1].max()),
                 "best_f": best_f, "regret": F_STAR[family] - best_f,
-                "acq_value": -2.0 if has_fit else float("nan"),
-                "fit_wall_s": 1.0, "acq_wall_s": 2.0, "fit_calls": int(has_fit),
-                "nuts_attempts": int(is_cell), "status": status,
-                "reason": "r_hat_max 1.5 above 1.05, n_eff_min 6 below 50" if is_cell else "",
+                "acq_value": -2.0 if queried else float("nan"),
+                "fit_wall_s": 1.0, "acq_wall_s": float("nan") if failed[t] else 2.0,
+                "fit_calls": 2 if failed[t] else int(has_fit),
+                "nuts_attempts": int(is_cell), "status": statuses[t - N_INIT], "reason": reason,
                 **{k: v if is_cell else float("nan") for k, v in _NUTS.items()},
                 "y_mean": float(y[:t].mean()), "y_std": float(y[:t].std()),
-                "sobol_computed": int(has_fit and t == T - 1),
+                "sobol_computed": int(queried and t == T - 1),
                 **{f"x_{j}": float(x[t, j]) for j in range(D)},
             })
     if not has_fit:
@@ -199,12 +207,13 @@ def _write_run(run_dir: Path, family: str, method: str, seed: int) -> None:
         writer = csv.writer(handle)
         writer.writerow(COORD_FIELDS)
         for t in range(N_INIT, T):
+            if failed[t]:
+                continue
             for j in range(D):
                 p = 0.5 if (t, j) == (7, 0) else 0.9375 if j in S else 0.0625
                 writer.writerow([t, j, float(np.median(native[:, j])), p, float("nan")])
-            if (family, method, seed, t) != ABSENT_SAMPLE:
-                np.savez(run_dir / "samples" / f"t{t:03d}.npz", status=status,
-                         nuts_attempts=int(is_cell), schema_version=2, **draws)
+            np.savez(run_dir / "samples" / f"t{t:03d}.npz", status=statuses[t - N_INIT],
+                     nuts_attempts=int(is_cell), schema_version=2, **draws)
 
 
 def build(root: Path) -> Path:

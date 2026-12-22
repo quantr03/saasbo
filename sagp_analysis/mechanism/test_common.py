@@ -73,6 +73,16 @@ def test_fixture_facts():
         assert np.array_equal(1.0 - (1.0 - fixture.X[m]), fixture.X[m])
 
 
+def test_fixture_failed_fit_is_logged_as_the_loop_logs_it(root):
+    run = common.load_run(root / "aligned3" / DSP / "seed00")
+    assert [r["status"] for r in run.rows] == ["ok", "ok", "excluded", "ok", "ok"]
+    with np.load(run.dir / "checkpoint.npz") as data:
+        assert data["statuses"].tolist() == [r["status"] for r in run.rows]
+    row = run.rows[2]
+    assert row["reason"] and (row["acq_value"], row["acq_wall_s"]) == ("nan", "nan")
+    assert (row["fit_calls"], row["sobol_computed"]) == ("2", "0")
+
+
 # --- the guard on --out ---
 
 
@@ -156,7 +166,7 @@ def test_inventory_counts_missing(root, tmp_path):
         (AA, 0, 1, 1, 1, 5, 30),
         (AA, 1, 1, 1, 0, 5, 30),
         (AA, 2, 1, 0, 0, 0, 0),
-        (DSP, 0, 1, 1, 1, 4, 30),
+        (DSP, 0, 1, 1, 1, 4, 24),
         (DSP, 1, 1, 1, 1, 5, 30),
         (DSP, 2, 1, 0, 0, 0, 0),
         (SOBOL, 0, 1, 1, 1, 0, 0),
@@ -233,6 +243,9 @@ def test_model_active(root):
     assert members(common.model_active(run, 3)) == {1, 4}
     assert members(common.model_active(run, 7)) == {0, 1, 4}  # p_active = 0.5 counts as active
     assert common.model_active(run, 2) is None  # the initial design has no fit
+    dsp = common.load_run(root / "aligned3" / DSP / "seed00")
+    assert common.model_active(dsp, 5) is None  # both fit attempts failed
+    assert members(common.model_active(dsp, 6)) == {1, 4}
     assert common.model_active(common.load_run(root / "aligned3" / SOBOL / "seed00"), 3) is None
 
 
