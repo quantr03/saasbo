@@ -73,3 +73,23 @@ From the repository root, with the `saasbo` conda environment:
 The tests read only the tree that `fixture.build` writes under pytest's temporary directory.
 `sagp_analysis/` is not a package, so each test file puts the repository root and this directory on
 `sys.path`.
+
+## Verdicts, report, figures and jobs
+
+`report.py` and `figures.py` now exist beside the driver, and read `O/tables/` alone:
+
+    python sagp_analysis/mechanism/report.py --out O --repo P    # conda environment
+    python sagp_analysis/mechanism/figures.py O                  # needs pandas and matplotlib
+
+- `report.py` writes `O/verdicts.csv` (one row per claim of Section 4.9), `O/REPORT.md` and
+  `O/summary.json`. Its docstring states every rule, fixed before the tables of the stored runs were made.
+- `figures.py` writes `O/figures/<name>.png` and `.pdf`. A figure whose table is absent is skipped with a
+  printed line.
+
+The jobs on Triton are `run_tierA.sbatch` (tables, by family and Bencher task), `run_infogain.sbatch`
+(information gain, by family) and `run_figures.sbatch` (merge, report and figures, after the other two).
+The head of each script gives its smoke and full submission lines. `REPO` and `STAMP` are required, and
+`REPO` must not be the shared checkout. `out/.gitignore` keeps parts, logs and smoke runs out of git.
+
+`test_figures.py` is skipped in the conda environment; run it with an interpreter that has pandas and
+matplotlib.
