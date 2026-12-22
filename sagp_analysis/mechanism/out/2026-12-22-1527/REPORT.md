@@ -14,27 +14,38 @@ verdict below alters a preregistered conclusion, and no p-value is confirmatory.
 
 ## Verdicts
 
-The rules stand in the docstring of `report.py` and were fixed before these tables were made. They read
-the cell AA (`additive-amplitude`) on the synthetic families, and need at least 6 of the 8. `value` is
-the median of the families' medians over seeds and `interval` the range of those medians, one entry per
-part of the readout; the intervals over seeds are in the table per family below. The rules do not ask
-for a number of seeds, so each readout ends with the smallest one it used. That every fit of AA is
-excluded (HP-S, and one of the two conditions of UD-samp), and that inactive coordinates sit at the
-bounds in some runs (BD-inact), was known when the rules were written.
+The rules stand in the docstring of `report.py`. They were fixed before these tables were made, with one
+exception. AQ-act's comparator was changed from PA to PL on 2026-12-22, after a whole-branch review found
+that PA's kernel is not distance-based, which the claim's sentence requires. At that time replay records
+existed for one objective and seed only (aligned3, seed 0): from smoke jobs, AA, PL, `dsp_map` and
+`oracle_S` at two iterations, and from a GPU probe, AA at one to four iterations and PL at four by the time
+the code was changed. The smoke records had been looked at before the change, the gradients at the stored
+query of AA, PL and `dsp_map` included. The gradients at the starting points, which the rule reads, had not
+been tabulated for more than that one objective, and the ratio of AA to PA could not be formed at all, PA
+not having been replayed. No table of the replays over more than one objective existed. That review moved
+no threshold. Until it, UD-prior was called supported because the earlier comparison exists; it reads no
+number and is now not judged here.
+
+The rules read the cell AA (`additive-amplitude`) on the synthetic families, and need at least 6 of the 8.
+`value` is the median of the families' medians over seeds and `interval` the range of those medians, one
+entry per part of the readout, or "none" for a single number; the intervals over seeds are in the table per
+family below. The rules do not ask for a number of seeds, so each readout ends with the smallest one it
+used. That every fit of AA is excluded (HP-S, and one of the two conditions of UD-samp), and that inactive
+coordinates sit at the bounds in some runs (BD-inact), was known when the rules were written.
 
 | claim | expectation | readout | value | interval | verdict | table | figure |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| SC | The sparsity prior reduces the dependence on the dimension to a dependence on the number of active coordinates (assumed, not shown). | median log10 regret on aligned10 minus aligned3 at t = 199: at least 0.3 on 1, below 0.3 on 0 of 1 contrasts; largest over the iterations of the information gain over its ceiling: below 0.5 on 0, at least 0.5 on 8 of 8 families; iterations found: all 10; share_fits_ok 0.00; smallest n_seeds 10 | 2.104; 0.844 | 2.104 to 2.104; 0.837 to 0.861 | not determined | size_contrast, infogain_by_t | regret_vs_size, infogain_ratio |
+| SC | The sparsity prior reduces the dependence on the dimension to a dependence on the number of active coordinates (assumed, not shown). | median log10 regret on aligned10 minus aligned3 at t = 199: at least 0.3 on 1, below 0.3 on 0 of 1 contrasts; largest over the iterations of the information gain over its ceiling: below 0.5 on 0, at least 0.5 on 8 of 8 families; every run has D = 100, so the dependence on d was not varied, and the first readout would be expected to hold for any method on a harder problem: the same difference for sobol 0.803 (smallest n_seeds 10); AA's log10 regret minus that of oracle_S, paired over seeds: aligned3 -1.167 [-2.275, -0.043] (n_seeds 10), aligned10 -1.157 [-1.331, -0.649] (n_seeds 10); iterations found: all 10; share_fits_ok 0.00; smallest n_seeds 10 | 2.104; 0.844 | none; 0.837 to 0.861 | not determined | size_contrast, infogain_by_t | regret_vs_size, infogain_ratio |
 | HP-K | The kernel matrix stays far from diagonal in any dimension. | largest over the iterations of the information gain over its ceiling: below 0.5 on 0, above 0.9 on 0 of 8 families; iterations found: all 10; share_fits_ok 0.00; partial: D = 100 only, until Tier C1; smallest n_seeds 10 | 0.844 | 0.837 to 0.861 | not determined | infogain_by_t | infogain_ratio |
 | HP-S | The sampler's counterpart of a collapsed fit, a chain that does not mix, remains possible. | share of a run's fits excluded by the convergence check: above 0.5 on 8, below 0.05 on 0 of 8 families; smallest n_seeds 10 | 1.000 | 1.000 to 1.000 | supported | sampler_per_fit | sampler_by_iteration |
 | AQ-flat | The acquisition gradient along a coordinate is proportional to its squared amplitude, so an inactive coordinate is inherited from the starting point. | table missing |  |  | not determined | acq_by_group (Tier B) | displacement_by_group (Tier B) |
 | AQ-act | The acquisition surface is less flat in the active coordinates than under a distance-based kernel. | table missing |  |  | not determined | acq_by_group (Tier B) | gradient_vs_relevance (Tier B) |
-| UD-ell | The lengthscale of an inactive coordinate is determined by its prior alone. | contraction of the inactive kernel_ell at t = 199: below 0.1 on 8, above 0.3 on 0 of 8 families; the larger of that contraction and the KS distance: below 0.1 on 8 of 8 families; active minus inactive contraction: at least 0.2 on 3 of 8 families; share_fits_ok 0.00; smallest n_seeds 10 | 0.062; 0.062; 0.010 | -0.033 to 0.100; 0.023 to 0.100; -1.298 to 0.802 | not determined | contraction_by_t | contraction |
-| UD-prior | The hyperprior is a modeling assumption. | the comparison of the half-Cauchy with the R2-D2 prior exists; no family is read, so no n_seeds | sagp_analysis/r2d2/2026-10-02-1420 |  | supported | r2d2_pointer.json | none (the thesis's fig:exp-twin-over-t) |
-| UD-samp | Directions that the data leave undetermined are demanding for the sampler. | share of a run's fits whose largest finite R-hat is a lengthscale's: at least 0.5 on 7, at most 0.2 on 0 of 8 families; share of a run's fits excluded by the convergence check: above 0.5 on 8 of 8 families; this locates the group that mixes worst and does not show that undetermined directions cause the failure; smallest n_seeds 10 | 0.539; 1.000 | 0.481 to 0.567; 1.000 to 1.000 | supported | sampler_per_fit | sampler_by_iteration |
+| UD-ell | The lengthscale of an inactive coordinate is determined by its prior alone. | contraction of the inactive kernel_ell at t = 199: below 0.1 on 8, above 0.3 on 0 of 8 families; the larger of that contraction and the KS distance: below 0.1 on 8 of 8 families; active minus inactive contraction: at least 0.2 on 3 of 8 families; within_sd of the inactive kernel_ell median 1.278, 1.261 to 1.300 over 8 families, against the prior's 1.5: a chain that stayed near its starting values pools to their distribution, uniform on (-2, 2) in the log, and not to the prior, a contraction of about 0.39 that the data did not cause; contraction and ks of kernel_ell on model_inactive 0.073 and 0.021, on the objective's inactive set 0.062 and 0.022; share_fits_ok 0.00; smallest n_seeds 10 | 0.062; 0.062; 0.010 | -0.033 to 0.100; 0.023 to 0.100; -1.298 to 0.802 | not determined | contraction_by_t | contraction |
+| UD-prior | The hyperprior is a modeling assumption. | tested by the existing comparison of the two priors, not judged here | sagp_analysis/r2d2/2026-10-02-1420 |  | not determined | r2d2_pointer.json | none (the thesis's fig:exp-twin-over-t) |
+| UD-samp | Directions that the data leave undetermined are demanding for the sampler. | share of a run's fits whose largest finite R-hat is a lengthscale's: at least 0.5 on 7, at most 0.2 on 0 of 8 families; share of a run's fits excluded by the convergence check: above 0.5 on 8 of 8 families; 100 of the 203 monitored statistics are lengthscales, so if all mixed equally badly the first share would be about 0.49; of AA's 14400 fits a share of 0.000 has no finite R-hat in any group, which lowers the first share, and 0.000 lacks one in some group; this locates the group that mixes worst and does not show that undetermined directions cause the failure; smallest n_seeds 10 | 0.539; 1.000 | 0.481 to 0.567; 1.000 to 1.000 | supported | sampler_per_fit | sampler_by_iteration |
 | BD-act | The active coordinates have a preference for the boundary, present already in the prior. | share of the active, interior-optimum coordinates at exactly 0 or 1, all BO iterations: above 0.1 on 7, below 0.02 on 0 of 8 families; only the preference itself is read: "present already in the prior" is not measured by the boundary share; smallest n_seeds 10 | 0.362 | 0.090 to 0.624 | supported | boundary_per_run | boundary_by_iteration |
 | BD-inact | The inactive coordinates are not moved. | share of the inactive coordinates at exactly 0 or 1, all BO iterations: below 0.02 on 0, above 0.1 on 8 of 8 families; smallest n_seeds 10 | 0.731 | 0.571 to 0.795 | contradicted | boundary_per_run | boundary_by_iteration, inheritance |
-| BD-faces | The uncertainty at the boundary is resolved on the 2\|S\| faces, not at the 2^\|S\| vertices. | share of the 2\|S\| faces visited by t = 199: at least 0.9 on 3, below 0.5 on 0 of 8 families; share of the 2^\|S\| vertices visited: at most 0.5 on 8, above 0.5 on 0 of 8 families; with \|S\| = 10 the vertex condition cannot fail (180 queries, 1024 vertices); smallest n_seeds 10 | 0.875; 0.055 | 0.833 to 1.000; 0.000 to 0.125 | not determined | faces_by_t | none |
+| BD-faces | The uncertainty at the boundary is resolved on the 2\|S\| faces, not at the 2^\|S\| vertices. | share of the 2\|S\| faces visited by t = 199: at least 0.9 on 3, below 0.5 on 0 of 8 families; share of the 2^\|S\| vertices visited: at most 0.5 on 8, above 0.5 on 0 of 8 families; with \|S\| = 10 (aligned10) the vertex condition cannot fail (180 queries, 1024 vertices), and elsewhere it fails only from more than 16 distinct vertices for \|S\| = 5 (interaction_g*), 32 for \|S\| = 6 (anti_aligned) and 128 for \|S\| = 8 (decoupled) among the 180 queries, so in every family but aligned3 the verdict rests mostly on the faces; smallest n_seeds 10 | 0.875; 0.055 | 0.833 to 1.000; 0.000 to 0.125 | not determined | faces_by_t | none |
 | EXPL | The search is local in the active coordinates and like random search in the inactive ones. | tour length over that of random search at t = 199, active space: below 0.8 on 8, at least 1.0 on 0 of 8 families; the same, inactive space: within 0.8 to 1.2 on 4, outside 0.8 to 1.2 on 4 of 8 families; smallest n_seeds 10 | 0.333; 0.813 | 0.277 to 0.493; 0.692 to 0.965 | not determined | otsd_by_t | otsd_ratio |
 
 ### The numbers per family
@@ -215,9 +226,9 @@ The median over seeds and, where a table gives one, its interval over seeds.
 
 A preference for the boundary is read only on `active_opt_interior`: where the optimum itself is at a bound, a query there may be right. On the Bencher tasks the dominant/secondary split is defined from where the best points sit on the border. A boundary share split that way is circular and is to be read only beside the unsplit share.
 
-- `tables/boundary_by_t.csv`: Exploratory. Share of a group's coordinates at 0 or 1, to within band, at each iteration. On the Bencher tasks no active set is known. The dominant/secondary split is defined from where the best points of dsp_map sit on the border, so a share split that way is circular and is shown only beside the unsplit share (group all). The rows of model_active and model_inactive depend on the draws the loop used, through p_active, unlike those of the objective's own groups.
-- `tables/boundary_per_run.csv`: Exploratory. The same shares per run, averaged over the n_iterations of a bin in which the group is not empty. On the Bencher tasks no active set is known. The dominant/secondary split is defined from where the best points of dsp_map sit on the border, so a share split that way is circular and is shown only beside the unsplit share (group all). The rows of model_active and model_inactive depend on the draws the loop used, through p_active, unlike those of the objective's own groups.
-- `tables/inheritance_by_bin.csv`: Exploratory. Shares of a group's coordinates by their relation to the query's parent. On the Bencher tasks no active set is known. The dominant/secondary split is defined from where the best points of dsp_map sit on the border, so the share of new bounds split that way is circular. The rows of model_active and model_inactive depend on the draws the loop used, through p_active, unlike those of the objective's own groups.
+- `tables/boundary_by_t.csv`: Exploratory. Share of a group's coordinates at 0 or 1, to within band, at each iteration. On the Bencher tasks no active set is known. The dominant/secondary split is defined from where the best points of dsp_map sit on the border, so a share split that way is circular and is shown only beside the unsplit share (group all). The rows of model_active and model_inactive depend on the draws the loop used, through p_active, unlike those of the objective's own groups. The share of a cell's fits that passed the convergence check is, on the synthetic families, 1 minus share_excluded in sampler_all_fits.
+- `tables/boundary_per_run.csv`: Exploratory. The same shares per run, averaged over the n_iterations of a bin in which the group is not empty. On the Bencher tasks no active set is known. The dominant/secondary split is defined from where the best points of dsp_map sit on the border, so a share split that way is circular and is shown only beside the unsplit share (group all). The rows of model_active and model_inactive depend on the draws the loop used, through p_active, unlike those of the objective's own groups. The share of a cell's fits that passed the convergence check is, on the synthetic families, 1 minus share_excluded in sampler_all_fits.
+- `tables/inheritance_by_bin.csv`: Exploratory. Shares of a group's coordinates by their relation to the query's parent. share_equal is the sum of share_equal_interior and share_equal_bound, and only share_equal_interior is evidence of inheritance: points pushed to the bounds agree there by chance. With D = 100 and t from 100, independent made-up queries with 80 % of their coordinates at a random bound have share_equal 0.43, and with 95 % 0.58, all of it at the bounds. On the Bencher tasks no active set is known. The dominant/secondary split is defined from where the best points of dsp_map sit on the border, so the shares at the bounds split that way are circular. The rows of model_active and model_inactive depend on the draws the loop used, through p_active, unlike those of the objective's own groups. The share of a cell's fits that passed the convergence check is, on the synthetic families, 1 minus share_excluded in sampler_all_fits.
 - `tables/faces_by_t.csv`: Exploratory. Faces and vertices of the box of active coordinates visited by the BO queries up to t.
 - `tables/dominant.csv`: Exploratory. On the Bencher tasks no active set is known. The dominant/secondary split is defined from where the best points of dsp_map sit on the border; one row per coordinate, with the flag of each seed.
 - Figures, each drawn if its table is there: `figures/boundary_by_iteration`, `figures/boundary_bencher`, `figures/inheritance`.
@@ -226,7 +237,7 @@ A preference for the boundary is read only on `active_opt_interior`: where the o
 
 The tour covers all evaluated points, the shared initial design included, so the ratio to random search starts at 1.
 
-- `tables/otsd_by_t.csv`: Exploratory. Observation traveling salesman distance of the points up to t, and its ratio to the sobol run of the same seed. The model spaces use the method's own mask at the last iteration, for the sobol run too. The rows of model_active and model_inactive depend on the draws the loop used, through p_active, unlike those of the objective's own groups.
+- `tables/otsd_by_t.csv`: Exploratory. Observation traveling salesman distance of the points up to t, and its ratio to the sobol run of the same seed. The model spaces use the method's own mask at the last iteration, for the sobol run too. The rows of model_active and model_inactive depend on the draws the loop used, through p_active, unlike those of the objective's own groups. The share of a cell's fits that passed the convergence check is, on the synthetic families, 1 minus share_excluded in sampler_all_fits.
 - Figures, each drawn if its table is there: `figures/otsd_ratio`, `figures/otsd_bencher`.
 
 ## Sampler (A3)
@@ -249,7 +260,7 @@ The draws are read as they are, with `share_fits_ok`. On `model_active` and `mod
 
 ## The R2-D2 prior (A5)
 
-The comparison of the priors exists and is not repeated here; `tables/r2d2_pointer.json` names its files.
+The comparison of the half-Cauchy with the R2-D2 prior is neither repeated nor judged here. Where it was found, `tables/r2d2_pointer.json` names its files; without that file, UD-prior reads "table missing".
 
 ## Regret and problem size (A6)
 
@@ -267,3 +278,30 @@ A ratio of 1 is a diagonal kernel matrix. The queries crowd together as a run pr
 - `tables/infogain_per_fit.csv`: Exploratory. Information gain against its ceiling, one row per fit. The draws are those the loop used, not a posterior: read them beside share_fits_ok.
 - `tables/infogain_by_t_okfits.csv`: Exploratory. The table infogain_by_t again. Restricted to the fits that passed the convergence check. On the synthetic families the amplitude cells pass in none of their fits, so for them it is empty by the data.
 - Figures, each drawn if its table is there: `figures/infogain_ratio`.
+
+## Acquisition optimizer (B)
+
+Exploratory, and on the synthetic families only. A replay runs the acquisition optimizer again on the draws the loop used, not a posterior. Its pool, starts and ends are one draw of the optimizer's randomness, so statements about them are about the optimizer, and about the stored query only where the replay returned it (`reproduced`). The gradients at the stored query need no replay: they follow from the data and the draws.
+
+- `tables/acq_by_group.csv`: absent in this output.
+- `tables/acq_by_group_reproduced.csv`: absent in this output.
+- `tables/acq_per_replay.csv`: absent in this output.
+- Figures, each drawn if its table is there: `figures/displacement_by_group`, `figures/pool_provenance`, `figures/lbfgs_iterations`, `figures/gradient_vs_relevance`.
+
+## Kernel and dimension (C1)
+
+Exploratory, computed offline and not from the stored runs. The hyperparameters are set (`dense`, `sparse`) or prior draws (`prior`), never fitted, so nothing here says which setting the runs were in. The unit is the repetition, an objective and its design. The heatmap shows the gradient of the likelihood alone (`grad_lik_*`). That of the whole potential (`grad_abs_mean__*`) includes the prior, whose part for `kernel_ell` is log(ell0) / 1.5^2 at any D, so where it does not vanish the data need not inform the lengthscale. In `dense` and `sparse`, `product-amplitude` has a constant term that is not small against its diagonal, so its matrix is not diagonal there for a reason other than the one HP-K names. Where D exceeds n, the coordinates of a Sobol design are correlated, which keeps the additive kernels in `dense` further from diagonal than independent points would.
+
+- `tables/kernel_dim_by_D.csv`: absent in this output.
+- `tables/kernel_dim.csv`: absent in this output.
+- Figures, each drawn if its table is there: `figures/kernel_dim_heatmap`, `figures/offdiag_vs_D`.
+
+## Lengthscales on Sobol designs (C2)
+
+Exploratory: new fits of the four cells with the loop's sampler settings, on Sobol designs instead of the points a run chose. The readouts describe the draws each fit kept, and are to be read beside `share_fits_ok`. A fit keeps 16 autocorrelated draws, so `within_contraction` is biased upward: read the contrast between the active and the inactive group. The profiles are conditional, one parameter moved with all others fixed at one kept draw, so a flat profile says that the data do not inform that parameter there, not everywhere. In the lengthscale cells the profiled parameter is also the coordinate's relevance.
+
+- `tables/lengthscale_vs_n.csv`: absent in this output.
+- `tables/profile_flatness_summary.csv`: absent in this output.
+- `tables/profile_flatness.csv`: absent in this output.
+- `tables/profile.csv`: absent in this output.
+- Figures, each drawn if its table is there: `figures/lengthscale_vs_n`, `figures/profile_active_inactive`.

@@ -1,6 +1,6 @@
 {
   "stamp": "2026-12-22-1527",
-  "git_head": "e97bf63ffdda4a3dddc986f532298375e719a1a1",
+  "report_git_head": "c479747b0d604c47a1fcebf24ae128b88c99663c",
   "python": "3.11.16",
   "numpy": "2.4.6",
   "inventory": {
