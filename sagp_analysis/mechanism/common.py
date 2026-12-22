@@ -14,6 +14,7 @@ import functools
 import json
 import math
 import sys
+import zipfile
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -69,9 +70,17 @@ def load_run(run_dir: Path) -> Run:
 
     `iterations.csv` must hold one complete row for each t = n_init .. T-1, whose `x_*` equal the
     checkpoint's `X[t]` exactly and whose `regret` is `f_star - max(f[:t+1])` to 1e-9. The regret is
-    not checked where `f_star` is not finite (the Bencher tasks have no known optimum).
+    not checked where `f_star` is not finite (the Bencher tasks have no known optimum). A damaged
+    file, such as a truncated checkpoint, is a `ValueError` too; an absent one is an `OSError`.
     """
     run_dir = Path(run_dir)
+    try:
+        return _read_run(run_dir)
+    except (zipfile.BadZipFile, EOFError, KeyError) as error:
+        raise ValueError(f"{run_dir}: damaged file: {type(error).__name__}: {error}") from error
+
+
+def _read_run(run_dir: Path) -> Run:
     manifest = json.loads((run_dir / "manifest.json").read_text())
     objective = manifest["objective"]
     D, T, n_init = manifest["D"], manifest["T"], manifest["n_init"]
@@ -139,15 +148,17 @@ def inventory(
 
     `expected` is 1, `found` whether the directory exists and `complete` whether `load_run` accepts
     it, all as 0 or 1 so that their sums are the counts of runs; `n_samples` counts its sample files
-    and `n_coords_rows` the data rows of its `coords.csv`.
+    and `n_coords_rows` the data rows of its `coords.csv`. `reason` says why a run is not complete,
+    and is empty for one that is.
     """
     table = []
     for family, method, seed, run_dir in _run_dirs(root, families, methods, seeds):
-        try:
-            load_run(run_dir)
-            complete = 1
-        except (OSError, ValueError):
-            complete = 0
+        reason = "" if run_dir.is_dir() else "no run directory"
+        if not reason:
+            try:
+                load_run(run_dir)
+            except (OSError, ValueError) as error:
+                reason = str(error)
         coords = run_dir / "coords.csv"
         n_coords_rows = 0
         if coords.exists():
@@ -155,8 +166,9 @@ def inventory(
                 n_coords_rows = sum(1 for _ in csv.DictReader(handle))
         table.append({
             "family": family, "method": method, "seed": seed,
-            "expected": 1, "found": int(run_dir.is_dir()), "complete": complete,
+            "expected": 1, "found": int(run_dir.is_dir()), "complete": int(not reason),
             "n_samples": len(list(run_dir.glob("samples/t*.npz"))), "n_coords_rows": n_coords_rows,
+            "reason": reason,
         })
     return table
 
@@ -234,7 +246,10 @@ def coordinate_groups(
 
 @functools.lru_cache(maxsize=4)
 def _p_active(path: Path) -> dict[int, dict[int, float]]:
-    """`coords.csv`'s `p_active` by t and coordinate; cached, as callers ask for one t at a time."""
+    """`coords.csv`'s `p_active` by t and coordinate; cached, as callers ask for one t at a time.
+
+    The cache is keyed by the path alone, so a file rewritten within one process is not read again.
+    """
     table: dict[int, dict[int, float]] = {}
     with path.open(newline="") as handle:
         for row in csv.DictReader(handle):

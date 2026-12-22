@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from scipy import stats
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -65,6 +66,21 @@ def test_size_contrast_on_fixture():
         "median": pytest.approx(-0.1), "low": pytest.approx(-0.5), "high": pytest.approx(0.0),
         "n_seeds": 3, "n_negative": 2, "n_ties": 1, "p": pytest.approx(0.5),
     }
+
+
+def test_size_contrast_is_exact_without_ties():
+    # Ten seeds a side, completely separated: two of the C(20, 10) splits are as extreme.
+    small, large = [-3.0 - 0.1 * s for s in range(10)], [-1.0 - 0.1 * s for s in range(10)]
+    (size,) = size_contrast(z_rows("aligned3", AA, small) + z_rows("aligned10", AA, large))
+    assert size["p"] == pytest.approx(2 / math.comb(20, 10), rel=1e-9)
+
+
+def test_size_contrast_with_ties_uses_the_approximation():
+    # Two values at the floor of the regret tie; the exact distribution assumes that none do.
+    small, large = [-8.0, -8.0, -7.0, -6.0], [-5.0, -4.0, -3.0, -2.0]
+    (size,) = size_contrast(z_rows("aligned3", AA, small) + z_rows("aligned10", AA, large))
+    expected = stats.mannwhitneyu(large, small, method="asymptotic").pvalue
+    assert size["p"] == pytest.approx(expected)
 
 
 def test_oracle_gap_pairs_by_seed():

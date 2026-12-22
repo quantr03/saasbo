@@ -10,7 +10,8 @@ that is, or lies in, a runs root (`common.guard_out`). The inputs are the copies
 
 ## Modules
 
-Only `common.py`, `fixture.py` and their tests exist so far; the others are added task by task.
+`kernel_dim.py`, `sobol_fits.py`, `ell_profile.py`, `acq_tables.py`, `figures.py` and `report.py` are
+planned and do not exist yet.
 
 | file | content |
 |---|---|
@@ -23,7 +24,7 @@ Only `common.py`, `fixture.py` and their tests exist so far; the others are adde
 | `hyper.py`, `prior_draws.py` | hyperparameter trajectories, and the prior draws they are compared with |
 | `infogain.py` | information gain against its ceiling |
 | `kernel_dim.py` | off-diagonal kernel values against the dimension |
-| `sobol_fits.py`, `profile.py` | fits on Sobol designs, and likelihood profiles |
+| `sobol_fits.py`, `ell_profile.py` | fits on Sobol designs, and likelihood profiles |
 | `acq_tables.py` | tables from the acquisition replays of `experiments/acq_replay.py` |
 | `figures.py` | every figure, from the tables only |
 | `report.py` | `REPORT.md`, `verdicts.csv`, `summary.json` |

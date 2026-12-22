@@ -39,8 +39,8 @@ def size_contrast(rows: list[dict]) -> list[dict]:
 
     `size`, per method and t: the median z over seeds on `aligned3` and on `aligned10`, their
     `difference` (`aligned10` minus `aligned3`) and the two-sided Mann-Whitney `p`. The test is
-    unpaired because equal seeds of the two families are different functions; scipy computes it exactly
-    if one side has at most 8 seeds and no values tie, and by the normal approximation otherwise.
+    unpaired because equal seeds of the two families are different functions. It is exact if no two
+    of the values tie; with ties, scipy's default applies, the normal approximation.
 
     `oracle_gap`, per family, method and t: the gap z(method) - z(`oracle_S`), paired over the seeds
     both have, so a negative gap means that the method has the lower regret. `median`, `low` and `high`
@@ -58,13 +58,15 @@ def size_contrast(rows: list[dict]) -> list[dict]:
         if family != SMALL or (LARGE, method, t) not in cells:
             continue
         small, large = list(by_seed.values()), list(cells[LARGE, method, t].values())
+        test = "exact" if len({*small, *large}) == len(small) + len(large) else "auto"
         medians = float(np.median(small)), float(np.median(large))
         table.append({
             "kind": "size", "method": method, "t": t,
             f"median_{SMALL}": medians[0], f"median_{LARGE}": medians[1],
             "difference": medians[1] - medians[0],
             f"n_{SMALL}": len(small), f"n_{LARGE}": len(large),
-            "p": float(stats.mannwhitneyu(large, small, alternative="two-sided").pvalue),
+            "p": float(stats.mannwhitneyu(large, small, alternative="two-sided",
+                                          method=test).pvalue),
         })
     for (family, method, t), by_seed in cells.items():
         oracle = cells.get((family, ORACLE, t), {})

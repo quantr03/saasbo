@@ -48,7 +48,7 @@ def _by_group(
     """The groups that are not empty at `t`, each with its columns of `values` (draws, coordinates).
 
     `oracle_S` stores the columns of S alone: all of them are then `active`, and no other group is
-    defined.
+    defined. Its rows appear only if the caller passes a group named `active`, whose mask is not used.
     """
     n_columns = values.shape[1]
     if n_columns != run.D:
@@ -120,6 +120,12 @@ def contraction_rows(
     it is small for a chain that is stuck at a prior-like value per coordinate, which pools to the
     prior just as a chain that explores it does. `n_fits` counts the fits that gave values and
     `share_fits_ok` is the share of them that passed the convergence check.
+
+    The local scales `_a_sq` and `_kernel_inv_length_sq` are to be read only on groups that were not
+    defined from the same draws, such as the true split. `model_active` and `model_inactive` threshold
+    these draws, so there the contraction and shift of a local scale measure the selection, and are
+    far from 0 even without data. For such groups the caller passes a `prior` that holds `kernel_ell`
+    alone, which the prior makes independent of the amplitude.
     """
     log_prior = {site: np.log(prior[site]).ravel() for site in PRIOR_LOG_SD if site in prior}
     last = len(run.X) - 1

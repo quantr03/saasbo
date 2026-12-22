@@ -158,6 +158,8 @@ def test_faces(root):
     assert [r["vertices_visited"] for r in rows] == [0, 1, 2, 2, 2]
     assert [r["queries_at_a_vertex"] for r in rows] == [0, 1, 2, 3, 3]
     assert boundary.face_rows(run, ALL) == []
+    # Without a coordinate there is no face, and not every query is at a vertex.
+    assert boundary.face_rows(run, {"active": np.zeros(fixture.D, dtype=bool)}) == []
 
 
 # --- summary over seeds ---
@@ -200,6 +202,13 @@ def test_summarize_other_rows_and_keys(root):
     assert pick(table, "median", quantity="faces_visited") == [0, 1, 2, 3, 3]
     assert pick(table, "median", quantity="vertices_visited") == [0, 0, 0, 1, 1]
     inherited = [r for run in runs for r in boundary.inheritance_rows(run, ALL)]
-    table = boundary.summarize(inherited, by=("group", "t_bin"), bins=((3, 3),))
+    table = boundary.summarize(inherited, by=("family", "method", "group", "t_bin"),
+                               bins=((3, 3),))
     assert [(r["quantity"], r["median"]) for r in table] == [
         ("share_equal", 4 / 6), ("share_near", 0), ("share_new_bound", 1 / 6), ("share_other", 1 / 6)]
+
+
+@pytest.mark.parametrize("by", [("family", "group"), ("method", "group")])
+def test_summarize_refuses_to_mix_families_or_methods(root, by):
+    with pytest.raises(ValueError, match="family and method"):
+        boundary.summarize(boundary.boundary_rows(load(root, AA), ALL), by=by)

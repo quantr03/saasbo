@@ -102,9 +102,10 @@ def face_rows(run: common.Run, groups: dict[str, np.ndarray]) -> list[dict]:
     The counts run over the BO queries up to and including t, not the initial design:
     `faces_visited` of the `n_faces` = 2|S| faces {x_j = 0} and {x_j = 1}, the distinct
     `vertices_visited`, and `queries_at_a_vertex`, the queries with every active coordinate exactly at
-    0 or 1. No rows without a group named `active`.
+    0 or 1. No rows without a group named `active`, or if it is empty. Its mask is (D,): the counts
+    are cumulative over one box, so a split that changes with the iteration (T, D) is not accepted.
     """
-    if "active" not in groups:
+    if "active" not in groups or not groups["active"].any():
         return []
     queries = run.X[run.n_init:, groups["active"]]
     at_vertex = at_bound(queries, 0.0).all(axis=1)
@@ -133,7 +134,12 @@ def summarize(
     `share`. `by` names columns of `rows`, or `t_bin`, the closed interval of `bins` that holds t,
     written "20-39"; with `t_bin`, a row whose t is in no bin is dropped. Rows of `inheritance_rows`
     have no `band` and rows of `face_rows` neither `band` nor `group`, so they need their own `by`.
+    The counts of `face_rows` are cumulative, and a `t_bin` would average them over its iterations:
+    reduce them by `t`. `ValueError` unless `by` holds `family` and `method`: runs of different ones
+    would count as further seeds.
     """
+    if not {"family", "method"} <= set(by):
+        raise ValueError(f"`by` must hold family and method, as the unit is a seed of one: {by}")
     cells: dict[tuple, dict[tuple, list[float]]] = {}
     for row in rows:
         if "t_bin" in by:

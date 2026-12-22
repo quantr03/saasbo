@@ -60,7 +60,7 @@ Artifacts: `additive-amplitude` has 16-draw samples and a `coords.csv`, `dsp_map
 and a `coords.csv`, and `sobol` has neither. At t = 5 of `aligned3`, `dsp_map`, seed 0 both attempts at
 the fit failed, and the files say so as the loop's do: `samples/t005.npz` and the six `coords.csv` rows
 are absent, the status is "excluded" in `iterations.csv` and in the checkpoint, `reason` holds the
-failure, `acq_value` and `acq_wall_s` are NaN and `fit_calls` is 2. In a real run the query of such an
+failure after the loop's prefix "exception: ", `acq_value` and `acq_wall_s` are NaN and `fit_calls` is 2. In a real run the query of such an
 iteration is a Sobol point; here X keeps the hand-set row above, with its values at 0.0 and 1.0.
 `p_active` is 0.9375 on S and 0.0625 off it, except that coordinate 0 has 0.5 at t = 7.
 """
@@ -181,7 +181,7 @@ def _write_run(run_dir: Path, family: str, method: str, seed: int) -> None:
         writer.writeheader()
         for t in range(N_INIT, T):
             best_f = float(f[: t + 1].max())
-            reason = ("RuntimeError: the fit failed twice, on both seeds" if failed[t]
+            reason = ("exception: RuntimeError: the fit failed twice, on both seeds" if failed[t]
                       else "r_hat_max 1.5 above 1.05, n_eff_min 6 below 50" if is_cell else "")
             queried = has_fit and not failed[t]
             writer.writerow({

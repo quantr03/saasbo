@@ -79,7 +79,8 @@ def test_fixture_failed_fit_is_logged_as_the_loop_logs_it(root):
     with np.load(run.dir / "checkpoint.npz") as data:
         assert data["statuses"].tolist() == [r["status"] for r in run.rows]
     row = run.rows[2]
-    assert row["reason"] and (row["acq_value"], row["acq_wall_s"]) == ("nan", "nan")
+    assert row["reason"].startswith("exception: RuntimeError: ")  # the prefix of `sagp/bo.py`
+    assert (row["acq_value"], row["acq_wall_s"]) == ("nan", "nan")
     assert (row["fit_calls"], row["sobol_computed"]) == ("2", "0")
 
 
@@ -143,6 +144,17 @@ def test_load_run_refuses_an_unfinished_run(run_dir):
         common.load_run(run_dir)
 
 
+@pytest.mark.parametrize("damage", [
+    lambda path: path.write_bytes(path.read_bytes()[:200]),  # truncated: not a zip file any more
+    lambda path: path.write_bytes(b""),
+    lambda path: np.savez(path, X=fixture.X[AA], t_done=7),  # y and f are missing
+])
+def test_load_run_refuses_a_damaged_checkpoint(run_dir, damage):
+    damage(run_dir / "checkpoint.npz")
+    with pytest.raises(ValueError, match="seed00: damaged"):
+        common.load_run(run_dir)
+
+
 def test_load_run_accepts_a_bencher_manifest(run_dir):
     edit_objective(run_dir, S=[], f_star=float("nan"), gamma=float("nan"))
     edit_rows(run_dir, lambda rows: [r.update(regret="nan") for r in rows])
@@ -159,10 +171,12 @@ def test_iter_runs_skips_absent_directories(root):
 def test_inventory_counts_missing(root, tmp_path):
     root = shutil.copytree(root, tmp_path / "runs")
     edit_rows(root / "aligned3" / AA / "seed01", lambda rows: rows.pop())
+    checkpoint = root / "aligned3" / SOBOL / "seed01" / "checkpoint.npz"
+    checkpoint.write_bytes(checkpoint.read_bytes()[:200])
     rows = common.inventory(root, ("aligned3",), (AA, DSP, SOBOL), (0, 1, 2))
     assert list(rows[0]) == ["family", "method", "seed", "expected", "found", "complete",
-                             "n_samples", "n_coords_rows"]
-    assert [tuple(r.values())[1:] for r in rows] == [
+                             "n_samples", "n_coords_rows", "reason"]
+    assert [tuple(r.values())[1:-1] for r in rows] == [
         (AA, 0, 1, 1, 1, 5, 30),
         (AA, 1, 1, 1, 0, 5, 30),
         (AA, 2, 1, 0, 0, 0, 0),
@@ -170,9 +184,13 @@ def test_inventory_counts_missing(root, tmp_path):
         (DSP, 1, 1, 1, 1, 5, 30),
         (DSP, 2, 1, 0, 0, 0, 0),
         (SOBOL, 0, 1, 1, 1, 0, 0),
-        (SOBOL, 1, 1, 1, 1, 0, 0),
+        (SOBOL, 1, 1, 1, 0, 0, 0),
         (SOBOL, 2, 1, 0, 0, 0, 0),
     ]
+    reasons = [r["reason"] for r in rows]
+    assert "complete rows" in reasons[1] and "damaged" in reasons[7]
+    assert reasons[2] == reasons[5] == reasons[8] == "no run directory"
+    assert reasons[0] == reasons[3] == reasons[4] == reasons[6] == ""
 
 
 # --- the draws ---

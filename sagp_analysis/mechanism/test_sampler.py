@@ -104,8 +104,16 @@ def test_group_with_largest_rhat():
     assert table["worst_group_global"]["median"] == pytest.approx(2 / 5)
 
 
+def test_tied_groups_count_for_the_first():
+    rows = [row(0, 20, groups=(1.4, 1.4, 1.4)), row(0, 21, groups=(1.1, 1.3, 1.3))]
+    table = by_quantity(sampler_summary(rows))
+    assert [table[f"worst_group_{group}"]["median"] for group in ("native", "ell", "global")] == [
+        1 / 2, 1 / 2, 0.0]
+
+
 def test_summary_reduces_runs_before_seeds():
-    # Pooled over fits the share excluded would be 4/6; the seeds have 1, 0 and 1/2 or 1.
+    # Of the fits of seeds 0, 1 and 2, the shares excluded are 3/3, 0/1 and 1/2, with median 1/2;
+    # pooled over the fits the share would be 4/6.
     rows = [row(0, t, status="excluded", r_hat=r) for t, r in ((20, 1.0), (21, 1.1), (39, 3.0))]
     rows += [row(1, 20, r_hat=1.4, steps=47.0)]
     rows += [row(2, 20, r_hat=1.2, status="excluded"), row(2, 21, r_hat=1.4, steps=31.0)]

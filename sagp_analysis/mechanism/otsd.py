@@ -82,7 +82,8 @@ def summarize(
     `ratio_to_sobol` is `otsd` over that of the `sobol_rows` row of the same family, seed, space and
     t, and undefined where that is 0 or absent. `median`, `low` and `high` are `common.seed_interval`
     over the seeds where the quantity is defined, which `n_seeds` counts; a quantity defined for no
-    seed has no row. Only the iterations `ts` are kept, by default every fifth and the last.
+    seed has no row. Only the iterations `ts` are kept, by default every fifth and the last. The
+    grouping is fixed and holds `family` and `method`, so runs of different ones are never pooled.
 
     A space whose mask differs between methods, such as `model_active`, has a ratio only if the
     `sobol` run was projected with the same mask, so it needs one call per method, each with its own
