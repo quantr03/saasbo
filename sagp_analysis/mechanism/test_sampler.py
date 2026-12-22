@@ -50,7 +50,8 @@ def by_quantity(table, **where):
 def test_saturation_bounds():
     assert saturation_bounds(63.0) == (1.0, 1.0)
     assert saturation_bounds(31.0) == pytest.approx((0.0, 30 / 62))
-    assert saturation_bounds(47.0) == pytest.approx((0.5, 46 / 62))
+    assert saturation_bounds(47.0) == pytest.approx((0.0, 46 / 62))
+    assert saturation_bounds(62.7) == pytest.approx((0.7, 61.7 / 62))
     assert saturation_bounds(1.0) == (0.0, 0.0)
     assert all(math.isnan(bound) for bound in saturation_bounds(NAN))
 

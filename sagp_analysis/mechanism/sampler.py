@@ -5,8 +5,10 @@ rows of the four cells to a median and interval over seeds, and `all_fits_summar
 existing thesis table does. `r2d2_pointer` names the existing analysis of the half-Cauchy against the
 R2-D2 prior, which is not repeated here.
 
-A run stores only the mean number of leapfrog steps per transition of each fit. At the tree-depth cap
-of 6 a transition takes 1, 3, 7, 15, 31 or 63 steps, so the share of transitions that reach 63 is not
+A run stores only the mean number of leapfrog steps per transition of each fit. A transition is
+saturated when it completes the full tree of depth 6, which takes 63 steps. NumPyro's count includes
+the leaves of a last subtree that it abandoned at a turn or a divergence, so an unsaturated transition
+can take any number of steps from 1 to 62. The share of saturated transitions is therefore not
 recoverable, only bounded (`saturation_bounds`).
 """
 from __future__ import annotations
@@ -28,11 +30,13 @@ MEDIANS = ("r_hat_max", "n_eff_min", "divergences", "num_steps_mean", "sat_lo", 
 
 
 def saturation_bounds(num_steps_mean: float) -> tuple[float, float]:
-    """The least and greatest share of a fit's transitions with 63 steps, given their mean steps.
+    """The least and greatest share of a fit's transitions that are saturated, given their mean steps.
 
-    The least has every other transition at 31 steps, the greatest every other one at 1. NaN gives NaN.
+    With p the share at 63 steps and the others between 1 and 62, the mean m satisfies
+    63p + (1 - p) <= m <= 63p + 62(1 - p), so m - 62 <= p <= (m - 1) / 62, clipped to [0, 1]. NaN gives
+    NaN.
     """
-    low, high = np.clip([(num_steps_mean - 31.0) / 32.0, (num_steps_mean - 1.0) / 62.0], 0.0, 1.0)
+    low, high = np.clip([num_steps_mean - 62.0, (num_steps_mean - 1.0) / 62.0], 0.0, 1.0)
     return float(low), float(high)
 
 
