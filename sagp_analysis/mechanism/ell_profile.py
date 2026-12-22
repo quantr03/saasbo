@@ -30,8 +30,10 @@ fixed, so the local scale moves in proportion to rho_j; the density of rho_j giv
 scale's half-Cauchy(1) up to a constant along the grid. In those cells rho_j is also the coordinate's relevance,
 and there is no lengthscale apart from it.
 
-"Active" is the objective's own S. The profiled active coordinate is the one of largest ground-truth share, the
-first of equal ones, and the inactive one the first coordinate outside S.
+"Active" is the objective's own S. The profiled active coordinate is, among those of S with the largest
+ground-truth share, the one with the shortest true lengthscale, then the first (ruling R41). The largest shares
+tie on both families, so the lengthscale and the index decide. It is the coordinate that the data determine
+best, the most favourable case for identifying a lengthscale. The inactive one is the first outside S.
 """
 from __future__ import annotations
 
@@ -75,9 +77,10 @@ READOUTS = ("contraction", "ks", "shift", "within_sd", "within_contraction")
 
 _DRAWS = ("The draws are those the fits kept, on Sobol designs and not from the BO runs. share_fits_ok is the "
           "share of the fits behind a row that passed the convergence check.")
-_ROLES = ("active is the coordinate of S with the largest ground-truth share, the first of equal ones, and "
-          "inactive the first coordinate outside S. On decoupled the four largest shares are equal and their "
-          "coordinates have true lengthscales of 0.08 or 1.5, so the active coordinate's differs between seeds.")
+_ROLES = ("active is the roughest of the coordinates with the largest ground-truth share: the shortest true "
+          "lengthscale, then the first index. The data determine it best, so it shows the most favourable case "
+          "for identifying a lengthscale, and not a typical active coordinate. inactive is the first coordinate "
+          "outside S. true_ell and true_share, where given, are the objective's own, and empty for inactive.")
 NOTES = {
     "lengthscale_vs_n": "Exploratory. The draws of a lengthscale or local scale against its prior, on the log "
                         f"scale, by the size n of the design. {_DRAWS} contraction, ks and shift pool the "
@@ -159,9 +162,10 @@ def flatness(rows: list[dict]) -> dict[str, float]:
 
 
 def chosen_coordinates(labels) -> dict[str, int]:
-    """The profiled coordinates by role, from an objective's `synthobj` labels."""
-    shares = np.asarray(labels.s)
-    return {"active": int(np.argmax(shares)),
+    """The profiled coordinates by role, from an objective's `synthobj` labels (ruling R41)."""
+    shares = np.asarray(labels.s)  # (D,), as is `labels.ell`
+    largest = np.flatnonzero(shares >= shares.max() - 1e-12)
+    return {"active": int(largest[np.argmin(np.asarray(labels.ell)[largest])]),
             "inactive": min(set(range(len(shares))) - set(labels.S))}
 
 
@@ -200,7 +204,9 @@ def fit_profiles(fit_dir: Path, row: dict[str, str]) -> tuple[list[dict], list[d
     ok = {"share_fits_ok": float(row["status"] == "ok")}
     profiles, flat = [], []
     for role, j in chosen_coordinates(labels).items():
-        key = {**identity, "role": role, "j": j}
+        active = role == "active"
+        key = {**identity, "role": role, "j": j, "true_ell": float(labels.ell[j]) if active else "",
+               "true_share": float(labels.s[j]) if active else ""}
         rows = profile_rows(cell_key, X, z, draw, j, GRIDS[cell_key[1]])
         [own] = profile_rows(cell_key, X, z, draw, j, draw[MOVED[cell_key[1]]][[j]])
         profiles += [{**key, **values, **ok} for values in rows]
@@ -260,13 +266,19 @@ def _share_excluded(flags: list[bool]) -> float:
 
 def crosscheck_rows(fits: list[dict[str, str]], stored: list[dict[str, str]], subset: bool) -> list[dict]:
     """The count of fits, and per family and cell the share excluded at n = 200 against the stored runs' at
-    t = 199. `fits` holds rows of `fits.csv` and `stored` those of Tier A's `sampler_per_fit`."""
+    t = 199. `fits` holds rows of `fits.csv` and `stored` those of Tier A's `sampler_per_fit`.
+
+    A fit that raised is not found, and counts as excluded, which is the status the BO loop gives it."""
+    raised = [f"{row['family']}/{row['cell']}/seed{int(row['seed']):02d} n={row['n']}" for row in fits
+              if row["status"] == sobol_fits.ERROR]
+    n_found = len(fits) - len(raised)
     checks = [tier_a._check(
-        "fits_found", "all", len(fits), EXPECTED_FITS, 0, None if subset else len(fits) == EXPECTED_FITS,
-        "fits with a row and an npz" + ("; a subset was asked for, so not judged" if subset else ""))]
+        "fits_found", "all", n_found, EXPECTED_FITS, 0, None if subset else n_found == EXPECTED_FITS,
+        "fits with a row and an npz" + (f"; {len(raised)} raised: {', '.join(raised)}" if raised else "")
+        + ("; a subset was asked for, so not judged" if subset else ""))]
     for family in sobol_fits.FAMILIES:
         for cell in common.CELL_DIRS:
-            value = _share_excluded([row["status"] == "excluded" for row in fits if (
+            value = _share_excluded([row["status"] in ("excluded", sobol_fits.ERROR) for row in fits if (
                 row["family"], row["cell"], int(row["n"])) == (family, cell, CHECK_N)])
             expected = _share_excluded([float(row["excluded"]) == 1 for row in stored if (
                 row["family"], row["method"], int(row["t"])) == (family, cell, CHECK_T)])
@@ -278,7 +290,7 @@ def crosscheck_rows(fits: list[dict[str, str]], stored: list[dict[str, str]], su
                 "" if math.isnan(value) else value, "" if math.isnan(expected) else expected, SHARE_TOLERANCE,
                 None if missing else tier_a._within(value, expected, SHARE_TOLERANCE),
                 f"{missing}share of excluded fits at n = 200 against the stored runs' at t = 199, whose points "
-                "the acquisition chose; ten fits give a share in steps of 0.1"))
+                "the acquisition chose; a fit that raised counts as excluded; ten fits give a share in steps of 0.1"))
     return checks
 
 
@@ -305,7 +317,8 @@ def run(fits_root: Path, out: Path, subset: bool = False) -> None:
         "profile_flatness": flat,
         "profile_flatness_summary": summarize(flat, ("n", "role"), RANGES),
         "crosschecks_sobol_fits": crosscheck_rows(
-            [row for _, row in found], tier_a._read_table(stored) if stored.exists() else [], subset),
+            [row for fit_dir in fit_dirs for row in sobol_fits.read_rows(fit_dir).values()],
+            tier_a._read_table(stored) if stored.exists() else [], subset),
         "notes_sobol_fits": [{"table": name, "note": note} for name, note in NOTES.items()],
     }
     for name, rows in tables.items():

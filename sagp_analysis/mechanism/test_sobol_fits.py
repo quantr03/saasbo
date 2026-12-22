@@ -168,9 +168,50 @@ def test_a_fit_that_raises_does_not_stop_the_others(sobol_fits, calls, tmp_path,
         return stub(objective, cell, n, seed, **kwargs)
 
     monkeypatch.setattr(sobol_fits, "identify", identify)
-    assert sobol_fits.main(args(tmp_path, "--seeds", "0", "--ns", "30,60")) == 1
+    command, folder = args(tmp_path, "--seeds", "0", "--ns", "30,60"), tmp_path / "aligned3" / AA / "seed00"
+    assert sobol_fits.main(command) == 1
     assert "no start" in capsys.readouterr().out
-    assert [row["n"] for row in read(tmp_path / "aligned3" / AA / "seed00" / "fits.csv")] == ["60"]
+    failed, done = read(folder / "fits.csv")
+    assert (failed["family"], failed["cell"], failed["seed"], failed["n"]) == ("aligned3", AA, "0", "30")
+    assert (failed["status"], failed["status_reason"]) == ("error", "exception: FloatingPointError: no start")
+    assert failed["device"] and failed["code_commit"] and failed["wall_s"] == ""
+    assert (done["n"], done["status"]) == ("60", "excluded")
+    assert set(sobol_fits.read_fits(folder)) == {60}  # those with draws
+    assert set(sobol_fits.read_rows(folder)) == {30, 60}
+
+    # A resubmission leaves it, as the same seed would raise again, and so ends with exit code 0.
+    calls.clear()
+    assert sobol_fits.main(command) == 0 and not calls
+    printed = capsys.readouterr().out
+    assert "1 fits raised earlier and are skipped" in printed and printed.splitlines()[-1] == "0 fits"
+    monkeypatch.setattr(sobol_fits, "identify", stub)
+    assert sobol_fits.main([*command, "--retry-errors"]) == 0
+    assert [call["n"] for call in calls] == [30]
+    assert [row["status"] for row in read(folder / "fits.csv")] == ["excluded", "excluded"]
+
+
+@pytest.mark.parametrize("name", ["manifest.json", "checkpoint.npz"])
+def test_a_directory_of_a_stored_run_is_refused(sobol_fits, calls, tmp_path, name):
+    run = tmp_path / "aligned3" / AA / "seed01"
+    run.mkdir(parents=True)
+    (run / name).write_text("")
+    with pytest.raises(ValueError, match="stored run"):
+        sobol_fits.main(args(tmp_path, "--seeds", "0,1", "--ns", "30"))
+    assert not calls and [path.name for path in tmp_path.rglob("*") if path.is_file()] == [name]
+
+
+def test_resume_names_the_other_commits_of_the_rows_it_keeps(sobol_fits, calls, tmp_path, monkeypatch, capsys):
+    command = args(tmp_path, "--seeds", "0,1", "--ns", "30,60")
+    monkeypatch.setattr(sobol_fits, "_git_provenance", lambda: {"commit": "a" * 40})
+    assert sobol_fits.main(command) == 0
+    assert "another code_commit" not in capsys.readouterr().out
+    assert sobol_fits.main(command) == 0
+    assert "another code_commit" not in capsys.readouterr().out
+    monkeypatch.setattr(sobol_fits, "_git_provenance", lambda: {"commit": "b" * 40})
+    calls.clear()
+    assert sobol_fits.main([*command[:-1], "30,100"]) == 0  # the rows of n = 60 were not asked for
+    assert "2 complete rows from another code_commit are kept: aaaaaaaaa" in capsys.readouterr().out
+    assert [call["n"] for call in calls] == [100, 100]
 
 
 def test_a_record_of_other_data_is_refused(sobol_fits, calls, tmp_path, monkeypatch, capsys):

@@ -13,10 +13,12 @@
 # $OUT. The other tables that $OUT holds stay as they are, since tier_a.py merge is not run. Submit from $REPO,
 # the worktree of feat/mechanism-analyses, so that logs/ resolves, with the id of the array job:
 #   cd $WRKDIR/saasbo-mechanism && mkdir -p logs
+# The dependency is afterany and not afterok: a fit that raises makes its array task exit 1, and would raise
+# again. The check fits_found in tables/crosschecks_sobol_fits.csv then says what is missing.
 # Smoke (reads runs_mech/smoke/sobol_fits/, writes out/smoke-<stamp>/):
-#   sbatch --dependency=afterok:<sobol_fits id> --export=ALL,REPO=$WRKDIR/saasbo-mechanism,STAMP=<stamp>,SMOKE=1 sagp_analysis/mechanism/run_profile.sbatch
+#   sbatch --dependency=afterany:<sobol_fits id> --export=ALL,REPO=$WRKDIR/saasbo-mechanism,STAMP=<stamp>,SMOKE=1 sagp_analysis/mechanism/run_profile.sbatch
 # Full, into the stamp of the Tier A tables, whose fits the check of the excluded share reads:
-#   sbatch --dependency=afterok:<sobol_fits id> --export=ALL,REPO=$WRKDIR/saasbo-mechanism,STAMP=<stamp> sagp_analysis/mechanism/run_profile.sbatch
+#   sbatch --dependency=afterany:<sobol_fits id> --export=ALL,REPO=$WRKDIR/saasbo-mechanism,STAMP=<stamp> sagp_analysis/mechanism/run_profile.sbatch
 # FITS and OUT override the root read and the output directory (SMOKE=1 fixes both), and FIG_PY the interpreter
 # of the figures, which need pandas and matplotlib.
 set -eo pipefail

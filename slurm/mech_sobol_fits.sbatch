@@ -18,7 +18,11 @@
 # FAMILIES[i / 4], cell CELLS[i % 4], so 40 fits per task and 320 in all. No stored run is read.
 # The tasks may run on different GPU types; every row of fits.csv names its device.
 # Re-submitting the array resumes it: a fit with its npz and its row is skipped, so --time is a
-# checkpoint interval, not a deadline. A fit that fails does not stop the others; the task then exits 1.
+# checkpoint interval, not a deadline. A fit that raises does not stop the others: it leaves a row with
+# the status `error`, and the task exits 1. It would raise again, so a re-submission skips it, unless
+# RETRY_ERRORS=1 (for a failure of the node, such as a full GPU). Submit run_profile.sbatch with
+# --dependency=afterany, not afterok, which one such fit would block for good; its check `fits_found`
+# then says what is missing.
 #
 # Submit from $REPO, the worktree of feat/mechanism-analyses, so that logs/ resolves:
 #   cd $WRKDIR/saasbo-mechanism && mkdir -p logs
@@ -36,6 +40,10 @@ for shared in "$WRKDIR/saasbo" "$WRKDIR/saasbo-bencher"; do
     fi
 done
 SMOKE="${SMOKE:-0}"
+retry=()
+if [ "${RETRY_ERRORS:-0}" = 1 ]; then
+    retry=(--retry-errors)
+fi
 if [ "$SMOKE" = 1 ]; then
     OUT="$REPO/runs_mech/smoke/sobol_fits"
     seeds="0"
@@ -70,7 +78,7 @@ cd "$REPO"
 status=0
 for seed in $seeds; do
     srun python sagp_analysis/mechanism/sobol_fits.py --out "$OUT" --family "$family" \
-        --cell "$cell" --seeds "$seed" --ns "$ns" || status=1
+        --cell "$cell" --seeds "$seed" --ns "$ns" "${retry[@]}" || status=1
 done
 echo "end: $(date -Is)"
 exit $status

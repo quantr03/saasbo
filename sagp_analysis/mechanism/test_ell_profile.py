@@ -174,14 +174,25 @@ def test_profile_grid_and_roles(ell_profile):
         assert np.allclose(np.diff(np.log(grid)), np.log(grid[-1] / grid[0]) / 40)
     assert ell_profile.MOVED == {"amplitude": "kernel_ell", "lengthscale": "kernel_inv_length_sq"}
 
-    # decoupled, seed 2: S = 1, 17, 33, ... with shares 0.21, 0.04, 0.04, 0.21, ...; the first of equal ones.
-    assert ell_profile.chosen_coordinates(make_family("decoupled", 2).labels) == {"active": 1, "inactive": 0}
-    # seed 8: coordinates 10 and 12 have a share of 0.04, and 13 the first of 0.21.
+    # decoupled, seed 0: a share of 0.21 on 9 and 50, with lengthscale 1.5, and on 76 and 91, with 0.08.
+    assert ell_profile.chosen_coordinates(make_family("decoupled", 0).labels) == {"active": 76, "inactive": 0}
+    # seed 8: 13 and 86 with 0.08, 38 and 43 with 1.5; 10 and 12 have a share of 0.04.
     assert ell_profile.chosen_coordinates(make_family("decoupled", 8).labels)["active"] == 13
+    for seed in range(10):
+        labels = make_family("decoupled", seed).labels
+        j = ell_profile.chosen_coordinates(labels)["active"]
+        assert (labels.s[j], labels.ell[j]) == (0.21, 0.08)
 
+
+def test_a_tie_in_share_goes_to_the_shortest_lengthscale_then_to_the_first(ell_profile):
     class Labels:
-        S, s = (0, 1, 3), np.array([0.2, 0.5, 0.0, 0.3])
-    assert ell_profile.chosen_coordinates(Labels) == {"active": 1, "inactive": 2}
+        S = (0, 1, 3, 4, 5)
+        s = np.array([0.1, 0.3, 0.0, 0.3 - 1e-13, 0.3, 0.0])
+        ell = np.array([0.01, 1.5, np.nan, 0.08, 0.08, 0.5])  # 0 is the roughest, with a smaller share
+
+    assert ell_profile.chosen_coordinates(Labels) == {"active": 3, "inactive": 2}
+    Labels.s = np.array([0.1, 0.4, 0.0, 0.3, 0.3, 0.0])  # without a tie the lengthscale does not count
+    assert ell_profile.chosen_coordinates(Labels)["active"] == 1
 
 
 # --- the draws against the prior ---
@@ -299,6 +310,31 @@ def test_crosschecks(ell_profile):
     assert all("sampler_per_fit.csv" in row["note"] for row in absent)
 
 
+def test_a_fit_that_raised_is_missing_and_counts_as_excluded(ell_profile):
+    # The stored runs give a fit that raised the status `excluded`.
+    fits = fits_table(ell_profile, 6)
+    raised = [{**row, "status": "error"} if (row["family"], row["cell"], row["seed"], row["n"]) == (
+        "aligned3", "additive-amplitude", "9", "200") else row for row in fits]
+    found, first, *others = ell_profile.crosscheck_rows(raised, stored_table(0.75), subset=False)
+    assert (found["value"], found["passed"]) == (319, 0)
+    assert "1 raised: aligned3/additive-amplitude/seed09 n=200" in found["note"]
+    assert first["value"] == 0.7 and {row["value"] for row in others} == {0.6}
+    assert "raised" not in ell_profile.crosscheck_rows(fits, [], subset=False)[0]["note"]
+
+
+def test_the_command_counts_a_fit_that_raised(ell_profile, tmp_path):
+    fits, tables = tmp_path / "fits", tmp_path / "out" / "tables"
+    folder = write_fit(fits, "aligned3", "product-lengthscale", 0, 30, "ok")
+    common.write_csv(folder / "fits.csv", [*read(folder / "fits.csv"), {
+        "family": "aligned3", "cell": "product-lengthscale", "seed": 0, "n": 60, "status": "error"}])
+    assert ell_profile.main(["--fits", str(fits), "--out", str(tmp_path / "out")]) == 0
+    found = read(tables / "crosschecks_sobol_fits.csv")[0]
+    assert (found["value"], found["passed"]) == ("1", "0")
+    assert "1 raised: aligned3/product-lengthscale/seed00 n=60" in found["note"]
+    assert {row["n"] for row in read(tables / "profile.csv")} == {"30"}
+    assert {row["share_fits_ok"] for row in read(tables / "lengthscale_vs_n.csv")} == {"1.0"}
+
+
 def test_guard(ell_profile, tmp_path):
     write_fit(tmp_path / "fits", "aligned3", "additive-amplitude", 0, 30)
     for out in (tmp_path / "fits", tmp_path / "fits" / "out"):
@@ -336,13 +372,18 @@ def test_the_tables(ell_profile, tmp_path, monkeypatch):
         "profile_flatness_summary"]
 
     profile = read(tables / "profile.csv")
-    assert list(profile[0]) == ["family", "cell", "seed", "n", "role", "j", "grid_value", "value", "data_fit",
-                                "penalty", "log_prior", "share_fits_ok"]
+    assert list(profile[0]) == ["family", "cell", "seed", "n", "role", "j", "true_ell", "true_share", "grid_value",
+                                "value", "data_fit", "penalty", "log_prior", "share_fits_ok"]
     assert len(profile) == 4 * 2 * 9
     labels = make_family("aligned3", 1, D=DIM).labels
     chosen = {(row["role"], row["j"]) for row in profile if (row["family"], row["seed"]) == ("aligned3", "1")}
     assert chosen == {("active", str(labels.S[0])),
                       ("inactive", str(min(set(range(DIM)) - set(labels.S))))}
+
+    for table in (profile, read(tables / "profile_flatness.csv")):  # the objective's own numbers
+        assert {(row["family"], row["role"], row["true_ell"], row["true_share"]) for row in table} == {
+            ("aligned3", "active", "0.5", str(1 / 3)), ("decoupled", "active", "0.08", "0.21"),
+            ("aligned3", "inactive", "", ""), ("decoupled", "inactive", "", "")}
 
     # The profiled draw is the one of largest log joint density, and `own_*` are its own numbers.
     with np.load(fits / "aligned3" / "additive-amplitude" / "seed01" / "n030.npz") as record:
@@ -382,4 +423,5 @@ def test_the_tables(ell_profile, tmp_path, monkeypatch):
     notes = {row["table"]: row["note"] for row in read(tables / "notes_sobol_fits.csv")}
     assert set(notes) == {path.stem for path in tables.iterdir()} - {"notes_sobol_fits"}
     assert all("xploratory" in note and "posterior" not in note for note in notes.values())
+    assert "roughest" in notes["profile"] and "most favourable" in notes["profile"]
     assert "16" in notes["lengthscale_vs_n"] and "biased" in notes["lengthscale_vs_n"]

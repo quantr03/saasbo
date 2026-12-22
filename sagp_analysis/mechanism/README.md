@@ -117,13 +117,14 @@ prior, whose part does not vanish as D grows.
 
 ## The Tier C2 tables
 
-    python sagp_analysis/mechanism/sobol_fits.py  --out FITS --family F --cell C [--seeds 0,1,...] [--ns 30,60,100,200] [--dry-run]
+    python sagp_analysis/mechanism/sobol_fits.py  --out FITS --family F --cell C [--seeds 0,1,...] [--ns 30,60,100,200] [--dry-run] [--retry-errors]
     python sagp_analysis/mechanism/ell_profile.py --fits FITS --out O [--subset]
 
 test the claim UD-ell away from the BO runs. No stored run is read. `sobol_fits.py` runs NUTS, with the
 settings of the BO loop, on Sobol designs of `aligned3` and `decoupled`: 320 fits in full. It writes
 `FITS/<family>/<cell>/seed##/n###.npz` and one row per fit in `fits.csv` beside it, and skips a fit that has
-both. `ell_profile.py` reads them and writes to `O/tables/`; `O` may not lie in `FITS`:
+both. A fit that raises leaves a row with the status `error` and no npz, and is run again only with
+`--retry-errors`; the check `fits_found` names it. A directory of a stored run is refused. `ell_profile.py` reads them and writes to `O/tables/`; `O` may not lie in `FITS`:
 
 - `lengthscale_vs_n`, the draws of a group's lengthscales against their prior, by n. `within_contraction`
   leaves out the spread between the coordinates, which the pooled `contraction` includes. A fit keeps 16
