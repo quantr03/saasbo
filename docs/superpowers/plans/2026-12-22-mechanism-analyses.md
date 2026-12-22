@@ -284,7 +284,7 @@ def test_uniform_points_stay_below_bound():     # 200 uniform points, d = 100, s
 ```python
 def sampler_rows(run) -> list[dict]     # per t: status, r_hat_max, n_eff_min, divergences, num_steps_mean, the six per-group columns,
                                         # at_cap = num_steps_mean >= 62 (the convention of Results 5.7),
-                                        # sat_lo = clip((m - 31) / 32, 0, 1), sat_hi = clip((m - 1) / 62, 0, 1)
+                                        # sat_lo = clip(m - 62, 0, 1), sat_hi = clip((m - 1) / 62, 0, 1)
 def sampler_summary(rows) -> list[dict] # per (family, method, 20-iteration bin): medians, share excluded, share at_cap, and which group
                                         # (native, ell, global) holds the largest R-hat
 def regret_rows(run) -> list[dict]      # per t in T_GRID: z = log10 regret
@@ -293,9 +293,9 @@ def size_contrast(rows) -> list[dict]   # per method and t: median z on aligned3
 def r2d2_pointer(repo: Path) -> dict    # the files and table labels of the existing analysis; asserts they exist; computes nothing
 ```
 
-Tree depth: only the mean number of leapfrog steps per fit is stored, and a transition takes 1, 3, 7, 15, 31 or 63 steps, so the share of saturated transitions in a fit is bounded by `[sat_lo, sat_hi]` and equals 1 when the mean is 63. The exact share is not recoverable from the stored runs.
+Tree depth: only the mean number of leapfrog steps per fit, m, is stored. A transition is saturated when it completes the full depth-6 tree, 63 steps. NumPyro's `num_steps` also counts the leaves of a last subtree that was abandoned on a U-turn, so an unsaturated transition can take any number of steps from 1 to 62, not only 1, 3, 7, 15, 31 (the task review ran NumPyro 0.21.0 at depth 6 and saw 15, 31, 47 and 63). With p the share of saturated transitions, 63p + (1 - p) <= m <= 63p + 62(1 - p), so p lies in `[m - 62, (m - 1) / 62]` and equals 1 when the mean is 63. The exact share is not recoverable from the stored runs. (Amended 2026-12-22, ledger ruling R18: the first version of this plan assumed complete trees and gave the lower bound (m - 31) / 32, which is not a bound.)
 
-- [ ] Write the failing tests: `test_saturation_bounds` (m = 63 gives (1, 1); m = 31 gives (0, 30/62); m = 47 gives (0.5, 46/62)); `test_group_with_largest_rhat`; `test_size_contrast_on_fixture` (hand-set regrets: difference of medians 0.5); `test_r2d2_pointer_lists_existing_files`.
+- [ ] Write the failing tests: `test_saturation_bounds` (m = 63 gives (1, 1); m = 31 gives (0, 30/62); m = 47 gives (0, 46/62); m = 62.7 gives (0.7, 61.7/62)); `test_group_with_largest_rhat`; `test_size_contrast_on_fixture` (hand-set regrets: difference of medians 0.5); `test_r2d2_pointer_lists_existing_files`.
 - [ ] Run, fail, implement, pass, commit.
 
 **Job cross-check:** the all-fits summary reproduces `tab:exp-diagnostics` (`docs/thesis/tables/study_diagnostics_cost.tex`): AA 100 %, 1.51, 5.9, 99.7 %; PL 51.2 %, 1.10, 23.9, 94.9 %; and the medians of final z reproduce `study_final_regret.tex` for Aligned-3 and Aligned-10.
