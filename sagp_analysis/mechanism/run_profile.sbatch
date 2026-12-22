@@ -4,7 +4,7 @@
 #SBATCH --partition=batch-csl,batch-skl,batch-milan
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=16G
-#SBATCH --time=01:00:00
+#SBATCH --time=04:00:00
 #SBATCH --output=logs/%x_%j.out
 #
 # Tables of the fits on Sobol designs, part of the exploratory mechanism analyses (outside the preregistered
@@ -15,12 +15,16 @@
 #   cd $WRKDIR/saasbo-mechanism && mkdir -p logs
 # The dependency is afterany and not afterok: a fit that raises makes its array task exit 1, and would raise
 # again. The check fits_found in tables/crosschecks_sobol_fits.csv then says what is missing.
-# Smoke (reads runs_mech/smoke/sobol_fits/, writes out/smoke-<stamp>/):
+# Every table is written at the end, so a job that runs out of time leaves none.
+# Chain the table jobs that write into one stamp (run_acq_tables, run_kernel_dim_figures, run_profile), never
+# two at once: each rewrites the report and all figures.
+# Smoke (reads runs_mech/smoke/<short commit>/sobol_fits/, so $REPO must still be at the commit of the smoke
+# fits; writes out/smoke-<stamp>/):
 #   sbatch --dependency=afterany:<sobol_fits id> --export=ALL,REPO=$WRKDIR/saasbo-mechanism,STAMP=<stamp>,SMOKE=1 sagp_analysis/mechanism/run_profile.sbatch
 # Full, into the stamp of the Tier A tables, whose fits the check of the excluded share reads:
 #   sbatch --dependency=afterany:<sobol_fits id> --export=ALL,REPO=$WRKDIR/saasbo-mechanism,STAMP=<stamp> sagp_analysis/mechanism/run_profile.sbatch
-# FITS and OUT override the root read and the output directory (SMOKE=1 fixes both), and FIG_PY the interpreter
-# of the figures, which need pandas and matplotlib.
+# FITS and OUT override the root read and the output directory (SMOKE=1 fixes both, and OUT may not lie in a
+# checkout that holds runs), and FIG_PY the interpreter of the figures, which need pandas and matplotlib.
 set -eo pipefail
 
 for shared in "$WRKDIR/saasbo" "$WRKDIR/saasbo-bencher"; do
@@ -37,12 +41,25 @@ SMOKE="${SMOKE:-0}"
 FIG_PY="${FIG_PY:-$WRKDIR/sagp_analysis/2026-09-12-1428/venv/bin/python}"
 subset=()
 if [ "$SMOKE" = 1 ]; then
-    FITS="$REPO/runs_mech/smoke/sobol_fits"
+    commit=$(git -C "$REPO" rev-parse --short HEAD)
+    FITS="$REPO/runs_mech/smoke/$commit/sobol_fits"
     OUT="$REPO/sagp_analysis/mechanism/out/smoke-$STAMP"
     subset=(--subset)
 else
     FITS="${FITS:-$REPO/runs_mech/sobol_fits}"
     OUT="${OUT:-$REPO/sagp_analysis/mechanism/out/$STAMP}"
+    if [ ! -d "$OUT/tables" ]; then
+        echo "$OUT holds no tables/: STAMP must name the output of the Tier A jobs" >&2
+        exit 2
+    fi
+    for shared in "$WRKDIR/saasbo" "$WRKDIR/saasbo-bencher"; do
+        case "$(readlink -f "$OUT")/" in
+            "$(readlink -f "$shared")"/*)
+                echo "OUT=$OUT lies in $shared, a checkout that holds runs" >&2
+                exit 2
+                ;;
+        esac
+    done
 fi
 
 export OMP_NUM_THREADS=$SLURM_CPUS_PER_TASK OPENBLAS_NUM_THREADS=$SLURM_CPUS_PER_TASK MKL_NUM_THREADS=$SLURM_CPUS_PER_TASK

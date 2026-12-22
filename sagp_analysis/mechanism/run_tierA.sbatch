@@ -4,7 +4,8 @@
 #SBATCH --partition=batch-csl,batch-skl,batch-milan
 #SBATCH --array=0-10
 #SBATCH --cpus-per-task=2
-#SBATCH --mem=8G
+# The lasso-dna task (10) used 15.3 GiB when it was measured; the others need less.
+#SBATCH --mem=24G
 #SBATCH --time=00:45:00
 #SBATCH --output=logs/%x_%A_%a.out
 #

@@ -13,10 +13,15 @@
 # Tier A tables that $OUT holds stay as they are, since nothing is merged. Submit from $REPO, the
 # worktree of feat/mechanism-analyses, so that logs/ resolves, with the id of the replay array:
 #   cd $WRKDIR/saasbo-mechanism && mkdir -p logs
-# Smoke (reads runs_mech/smoke/acq_replay, writes out/smoke-<stamp>/):
-#   sbatch --dependency=afterok:<replay id> --export=ALL,REPO=$WRKDIR/saasbo-mechanism,STAMP=<stamp>,SMOKE=1 sagp_analysis/mechanism/run_acq_tables.sbatch
+# The dependency is afterany and not afterok: a replay that fails makes its array task exit 1, and would block
+# the tables. The check replays_found then says what is missing.
+# Chain the table jobs that write into one stamp (run_acq_tables, run_kernel_dim_figures, run_profile), never
+# two at once: each rewrites the report and all figures.
+# Smoke (reads runs_mech/smoke/<short commit>/acq_replay, so $REPO must still be at the commit of the smoke
+# replays; writes out/smoke-<stamp>/):
+#   sbatch --dependency=afterany:<replay id> --export=ALL,REPO=$WRKDIR/saasbo-mechanism,STAMP=<stamp>,SMOKE=1 sagp_analysis/mechanism/run_acq_tables.sbatch
 # Full, into the stamp of the Tier A tables:
-#   sbatch --dependency=afterok:<replay id> --export=ALL,REPO=$WRKDIR/saasbo-mechanism,STAMP=<stamp> sagp_analysis/mechanism/run_acq_tables.sbatch
+#   sbatch --dependency=afterany:<replay id> --export=ALL,REPO=$WRKDIR/saasbo-mechanism,STAMP=<stamp> sagp_analysis/mechanism/run_acq_tables.sbatch
 # REPLAYS, RUNS and OUT override the roots read and the directory written (SMOKE=1 fixes REPLAYS and
 # OUT); the replays and the runs are only read, and OUT may not lie in a checkout that holds runs. The
 # check replays_found fails if a run of the campaign lacks a replay: acq_missing.csv names them. FIG_PY overrides the interpreter of the figures, which
@@ -39,7 +44,8 @@ FIG_PY="${FIG_PY:-$WRKDIR/sagp_analysis/2026-09-12-1428/venv/bin/python}"
 SUBSET=
 if [ "$SMOKE" = 1 ]; then
     SUBSET=--subset  # the smoke replays are a few of the campaign's, so their number is not judged
-    REPLAYS="$REPO/runs_mech/smoke/acq_replay"
+    commit=$(git -C "$REPO" rev-parse --short HEAD)
+    REPLAYS="$REPO/runs_mech/smoke/$commit/acq_replay"
     OUT="$REPO/sagp_analysis/mechanism/out/smoke-$STAMP"
 else
     REPLAYS="${REPLAYS:-$REPO/runs_mech/acq_replay}"

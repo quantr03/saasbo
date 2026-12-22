@@ -14,6 +14,8 @@
 # not run. Submit from $REPO, the worktree of feat/mechanism-analyses, so that logs/ resolves, with the id
 # of the array job:
 #   cd $WRKDIR/saasbo-mechanism && mkdir -p logs
+# Chain the table jobs that write into one stamp (run_acq_tables, run_kernel_dim_figures, run_profile), never
+# two at once: each rewrites the report and all figures.
 # Smoke (reads and writes out/smoke-<stamp>/):
 #   sbatch --dependency=afterok:<kernel_dim id> --export=ALL,REPO=$WRKDIR/saasbo-mechanism,STAMP=<stamp>,SMOKE=1 sagp_analysis/mechanism/run_kernel_dim_figures.sbatch
 # Full, into the stamp of the Tier A tables, whose fits the check of the prior draws reads:
@@ -36,6 +38,9 @@ FIG_PY="${FIG_PY:-$WRKDIR/sagp_analysis/2026-09-12-1428/venv/bin/python}"
 OUT="$REPO/sagp_analysis/mechanism/out/$STAMP"
 if [ "$SMOKE" = 1 ]; then
     OUT="$REPO/sagp_analysis/mechanism/out/smoke-$STAMP"
+elif [ ! -d "$OUT/tables" ]; then
+    echo "$OUT holds no tables/: STAMP must name the output of the Tier A jobs" >&2
+    exit 2
 fi
 
 export OMP_NUM_THREADS=$SLURM_CPUS_PER_TASK OPENBLAS_NUM_THREADS=$SLURM_CPUS_PER_TASK MKL_NUM_THREADS=$SLURM_CPUS_PER_TASK

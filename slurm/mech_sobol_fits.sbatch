@@ -26,11 +26,12 @@
 #
 # Submit from $REPO, the worktree of feat/mechanism-analyses, so that logs/ resolves:
 #   cd $WRKDIR/saasbo-mechanism && mkdir -p logs
-# Smoke (aligned3, additive-amplitude, seed 0, n = 30; writes to runs_mech/smoke/):
+# Smoke (aligned3, additive-amplitude, seed 0, n = 30; writes to runs_mech/smoke/<short commit>/, the commit
+# of $REPO when the job runs, so that a smoke after a change of the code fits again):
 #   sbatch --export=ALL,REPO=$WRKDIR/saasbo-mechanism,SMOKE=1 --array=0 slurm/mech_sobol_fits.sbatch
 # Full:
 #   sbatch --export=ALL,REPO=$WRKDIR/saasbo-mechanism slurm/mech_sobol_fits.sbatch
-# OUT overrides the root written (SMOKE=1 fixes it).
+# OUT overrides the root written (SMOKE=1 fixes it), and may not lie in a checkout that holds runs.
 set -eo pipefail
 
 for shared in "$WRKDIR/saasbo" "$WRKDIR/saasbo-bencher"; do
@@ -45,11 +46,21 @@ if [ "${RETRY_ERRORS:-0}" = 1 ]; then
     retry=(--retry-errors)
 fi
 if [ "$SMOKE" = 1 ]; then
-    OUT="$REPO/runs_mech/smoke/sobol_fits"
+    commit=$(git -C "$REPO" rev-parse --short HEAD)
+    OUT="$REPO/runs_mech/smoke/$commit/sobol_fits"
     seeds="0"
     ns=30
 else
     OUT="${OUT:-$REPO/runs_mech/sobol_fits}"
+    # -m and not -f, which fails, and so passes the check, where more than the last directory is missing.
+    for shared in "$WRKDIR/saasbo" "$WRKDIR/saasbo-bencher"; do
+        case "$(readlink -m "$OUT")/" in
+            "$(readlink -f "$shared")"/*)
+                echo "OUT=$OUT lies in $shared, a checkout that holds runs" >&2
+                exit 2
+                ;;
+        esac
+    done
     seeds="0 1 2 3 4 5 6 7 8 9"
     ns=30,60,100,200
 fi

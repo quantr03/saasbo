@@ -19,19 +19,24 @@
 #
 # Submit from $REPO, the worktree of feat/mechanism-analyses, so that logs/ resolves:
 #   cd $WRKDIR/saasbo-mechanism && mkdir -p logs
-# Smoke (seed 0, t = 20 and 100; writes to runs_mech/smoke/):
+# Smoke (seed 0, t = 20 and 100; writes to runs_mech/smoke/<short commit>/, the commit of $REPO when the job
+# runs, so that a smoke after a change of the code replays again):
 #   sbatch --export=ALL,REPO=$WRKDIR/saasbo-mechanism,SMOKE=1 --array=0 slurm/mech_acq_replay.sbatch
 # Full:
 #   sbatch --export=ALL,REPO=$WRKDIR/saasbo-mechanism slurm/mech_acq_replay.sbatch
 # On a GPU the resources come from the command line, which overrides the header above:
-#   sbatch --export=ALL,REPO=$WRKDIR/saasbo-mechanism,DEVICE=gpu \
-#       --partition=gpu-h200-141g-short,gpu-h200-141g-m --gpus=1 --cpus-per-task=1 --mem=32G \
+#   sbatch --export=ALL,REPO=$WRKDIR/saasbo-mechanism,DEVICE=gpu --array=0-3 \
+#       --partition=gpu-h200-141g-short,gpu-h200-141g-m,gpu-h100-80g,gpu-a100-80g \
+#       --gpus=1 --cpus-per-task=1 --mem=32G \
 #       --time=<within the partitions' limits> slurm/mech_acq_replay.sbatch
+# --array=0-3 is the four cells of aligned3; without it all 48 tasks would go to GPUs. V100 nodes cannot run
+# this environment's JAX (`ptxas too old`), so on gpu-debug ask for --gpus=a100:1.
 # DEVICE=gpu is meant for the four cells, METHODS[0..3]. The loop built the models of dsp_map and
 # oracle_S on the CPU, so a GPU replay of those draws another pool around the best points: do not
 # read `reproduced` there.
-# RUNS and OUT override the roots read and written (SMOKE=1 fixes OUT), SEEDS the list of seeds; a
-# list with spaces does not pass through --export=..., so set it in the environment:
+# RUNS and OUT override the roots read and written (SMOKE=1 fixes OUT, and OUT may not lie in a checkout
+# that holds runs), SEEDS the list of seeds; a list with spaces does not pass through --export=..., so set
+# it in the environment:
 #   SEEDS="0 1 2" sbatch --export=ALL,REPO=... slurm/mech_acq_replay.sbatch
 set -eo pipefail
 
@@ -70,11 +75,21 @@ export SRUN_CPUS_PER_TASK=$SLURM_CPUS_PER_TASK
 
 ts=20,40,100,199
 if [ "$SMOKE" = 1 ]; then
-    OUT="$REPO/runs_mech/smoke/$name"
+    commit=$(git -C "$REPO" rev-parse --short HEAD)
+    OUT="$REPO/runs_mech/smoke/$commit/$name"
     SEEDS=0
     ts=20,100
 else
     OUT="${OUT:-$REPO/runs_mech/$name}"
+    # -m and not -f, which fails, and so passes the check, where more than the last directory is missing.
+    for shared in "$WRKDIR/saasbo" "$WRKDIR/saasbo-bencher"; do
+        case "$(readlink -m "$OUT")/" in
+            "$(readlink -f "$shared")"/*)
+                echo "OUT=$OUT lies in $shared, a checkout that holds runs" >&2
+                exit 2
+                ;;
+        esac
+    done
 fi
 
 module load mamba
