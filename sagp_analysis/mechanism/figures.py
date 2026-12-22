@@ -3,8 +3,8 @@
 
     python figures.py <out>
 
-reads `<out>/tables/`, which `tier_a.py merge`, `acq_tables.py` and `kernel_dim.py merge` write, and writes
-`<out>/figures/<name>.png` and `.pdf`. It needs pandas and matplotlib, and no run and no model code. Each
+reads `<out>/tables/`, which `tier_a.py merge`, `acq_tables.py`, `kernel_dim.py merge` and `ell_profile.py`
+write, and writes `<out>/figures/<name>.png` and `.pdf`. It needs pandas and matplotlib, and no run and no model code. Each
 function of `FIGURES` draws one figure from the tables directory into the output directory. One whose
 table is absent or empty, or holds no row it could show, raises `Skip`. `main` prints a line for it, and
 one with "FAILED" for any other error in a figure, goes on to the next and still exits 0, so its output
@@ -598,11 +598,77 @@ def offdiag_vs_D(tables: Path, out: Path) -> None:
            method_keys(table, CELLS), xlabel="dimension D")
 
 
+# --- the fits on Sobol designs ---
+
+
+def lengthscale_vs_n(tables: Path, out: Path) -> None:
+    table = load(tables, "lengthscale_vs_n")
+    labels = {"within_contraction": "contraction within\na coordinate", "ks": "KS distance\nfrom the prior"}
+    table = table[table.quantity.isin(tuple(labels)) & table.site.isin(("kernel_ell", "_kernel_inv_length_sq"))]
+    if table.empty:
+        raise Skip(f"lengthscale_vs_n.csv has no {' or '.join(labels)} of a lengthscale")
+    table = table.rename(columns={"cell": "method", "n": "t"})  # the names that `draw` reads
+    columns = [(family, method) for family in common.FAMILIES for method in common.CELL_DIRS
+               if ((table.family == family) & (table.method == method)).any()]
+    fig, axes = plt.subplots(2, len(columns), sharex=True, sharey="row", squeeze=False, layout="constrained",
+                             figsize=(max(8.0, 1.7 * len(columns) + 1.2), 6.0))
+    for column, (family, method) in zip(axes.T, columns):
+        rows = table[(table.family == family) & (table.method == method)]
+        column[0].set_title(f"{family}\n{SHORT[method]}\npassed {rows.share_fits_ok.mean():.2f}")
+        for ax, quantity in zip(column, labels):
+            ax.axhline(0.0, color=MUTED, lw=1)
+            for group, style in (("active", "-"), ("inactive", "--")):
+                draw(ax, rows[(rows.quantity == quantity) & (rows.group == group)], method, style)
+    for ax, label in zip(axes[:, 0], labels.values()):
+        ax.set_ylabel(label)
+    finish(fig, axes, out, "lengthscale_vs_n",
+           "Draws of the lengthscale against its prior, fits on Sobol designs of n points: 0 = as the prior\n"
+           "amplitude cells: kernel_ell; lengthscale cells: the local scale of the inverse squared lengthscale\n"
+           "draws the fits kept; passed: the share of the fits that passed the convergence check. Upper row: "
+           "biased upward, read the contrast between the groups\n"
+           f"{SEEDS}",
+           [*method_keys(table, CELLS), style_key("-", "active"), style_key("--", "inactive")],
+           xlabel="design size n")
+
+
+def profile_active_inactive(tables: Path, out: Path) -> None:
+    n, cells = 100, ("additive-amplitude", "product-lengthscale")
+    parts = {"data_fit": "data fit", "penalty": "complexity penalty", "log_prior": "log prior"}
+    key = ["family", "cell", "seed", "n", "role"]
+    table = load(tables, "profile")
+    own = load(tables, "profile_flatness")[[*key, *(f"own_{part}" for part in parts)]]
+    table = table[(table.n == n) & table.cell.isin(cells)].merge(own, on=key)
+    if table.empty:
+        raise Skip(f"profile.csv has no rows of {' or '.join(cells)} at n = {n}")
+    columns = [(cell, role) for cell in cells for role in ("active", "inactive")]
+    styles = {"aligned3": "-", "decoupled": ":"}
+    fig, axes = plt.subplots(3, len(columns), sharex="col", sharey="row", squeeze=False, layout="constrained",
+                             figsize=(11.0, 7.6))
+    for column, (cell, role) in zip(axes.T, columns):
+        rows = table[(table.cell == cell) & (table.role == role)]
+        column[0].set_title(f"{SHORT[cell]}, {role}")
+        for ax, part in zip(column, parts):
+            ax.set_xscale("log")
+            for (family, _), profile in rows.groupby(["family", "seed"]):
+                ax.plot(profile.grid_value, profile[part] - profile[f"own_{part}"], color=COLOR[cell],
+                        ls=styles[family], lw=0.8, alpha=0.8)
+        column[-1].set_xlabel("lengthscale" if cell in AMPLITUDE else "inverse squared lengthscale")
+    for ax, label in zip(axes[:, 0], parts.values()):
+        ax.set_ylabel(label)
+    fits = table.drop_duplicates(["family", "cell", "seed"]).groupby("cell").share_fits_ok.mean()
+    finish(fig, axes, out, "profile_active_inactive",
+           f"Parts of the log density along one coordinate's lengthscale, fits on Sobol designs of n = {n} points\n"
+           "all else fixed at the kept draw of largest log joint density, where each line is 0; one line per seed\n"
+           f"share of these fits that passed the convergence check: "
+           + ", ".join(f"{SHORT[cell]} {share:.2f}" for cell, share in fits.items()),
+           [style_key(style, family) for family, style in styles.items()], xlabel=None)
+
+
 FIGURES: tuple[Callable[[Path, Path], None], ...] = (
     boundary_by_iteration, boundary_bencher, inheritance, otsd_ratio, otsd_bencher, sampler_by_iteration,
     hyper_trajectories, hyper_trajectories_bencher, contraction, regret_vs_size, infogain_ratio,
     displacement_by_group, pool_provenance, lbfgs_iterations, gradient_vs_relevance,
-    kernel_dim_heatmap, offdiag_vs_D)
+    kernel_dim_heatmap, offdiag_vs_D, lengthscale_vs_n, profile_active_inactive)
 
 
 def main(argv: list[str] | None = None) -> int:

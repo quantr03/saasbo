@@ -1,5 +1,5 @@
-"""Tests of `figures.py` on small hand-written tables with the columns `tier_a.py`, `acq_tables.py` and
-`kernel_dim.py` write.
+"""Tests of `figures.py` on small hand-written tables with the columns `tier_a.py`, `acq_tables.py`,
+`kernel_dim.py` and `ell_profile.py` write.
 
 They need pandas and matplotlib, which the `saasbo` environment lacks, and are skipped there:
 
@@ -30,7 +30,8 @@ NAMES = ["boundary_by_iteration", "boundary_bencher", "inheritance", "otsd_ratio
          "regret_vs_size", "infogain_ratio"]
 REPLAY_NAMES = ["displacement_by_group", "pool_provenance", "lbfgs_iterations", "gradient_vs_relevance"]
 KERNEL_DIM_NAMES = ["kernel_dim_heatmap", "offdiag_vs_D"]
-NAMES += REPLAY_NAMES + KERNEL_DIM_NAMES
+SOBOL_NAMES = ["lengthscale_vs_n", "profile_active_inactive"]
+NAMES += REPLAY_NAMES + KERNEL_DIM_NAMES + SOBOL_NAMES
 MODELS = (*CELLS, "dsp_map", "oracle_S")
 
 
@@ -66,8 +67,55 @@ def kernel_dim_rows():
     return table
 
 
+def lengthscale_vs_n_rows():
+    """`lengthscale_vs_n`: within_contraction is 0.8 on the active group and 0.1 on the inactive one, ks 0.6 and
+    0.2, and every row that is not to be shown says 9."""
+    shown = {("active", "within_contraction"): 0.8, ("inactive", "within_contraction"): 0.1,
+             ("active", "ks"): 0.6, ("inactive", "ks"): 0.2}
+    table = []
+    for cell in common.CELL_DIRS:
+        sites = ("kernel_ell", "_a_sq") if cell.endswith("amplitude") else ("_kernel_inv_length_sq",)
+        for family in ("aligned3", "decoupled"):
+            for n in (30, 60, 100, 200):
+                for group in ("active", "inactive"):
+                    for site in sites:
+                        for quantity in ("within_contraction", "ks", "contraction"):
+                            value = shown.get((group, quantity), 9.0) if site != "_a_sq" else 9.0
+                            table.append({"family": family, "cell": cell, "n": n, "group": group, "site": site,
+                                          "quantity": quantity, "median": value, "low": value - 0.05,
+                                          "high": value + 0.05, "n_seeds": 10,
+                                          "share_fits_ok": 0.25 if family == "aligned3" else 0.75})
+    return table
+
+
+PROFILE_GRID = (0.1, 1.0, 10.0)
+
+
+def profile_tables():
+    """`profile` and `profile_flatness`: at n = 100 a part rises by k along the grid from a level that only the
+    draw's own value removes. The other cells and n = 200 say 9 everywhere."""
+    profile, flat = [], []
+    for family in ("aligned3", "decoupled"):
+        for cell in common.CELL_DIRS:
+            for seed in (0, 1):
+                for n in (100, 200):
+                    for role in ("active", "inactive"):
+                        key = {"family": family, "cell": cell, "seed": seed, "n": n, "role": role, "j": 3}
+                        level = -100.0 * (seed + 1) if n == 100 else 9.0
+                        step = 2.0 if role == "active" else 0.0
+                        for k, value in enumerate(PROFILE_GRID):
+                            profile.append({**key, "grid_value": value, "value": 9.0, "data_fit": level + step * k,
+                                            "penalty": level - k, "log_prior": level + 3 * k,
+                                            "share_fits_ok": seed})
+                        flat.append({**key, "range_likelihood": 9.0, "range_log_prior": 9.0, "own_value": 0.5,
+                                     "own_data_fit": level, "own_penalty": level, "own_log_prior": level,
+                                     "share_fits_ok": seed})
+    return profile, flat
+
+
 @pytest.fixture
 def out(tmp_path):
+    profile, flat = profile_tables()
     tables = {
         "boundary_by_t": [
             *rows(FAMILIES, METHODS, ("share",), band=(0.0, 0.05), t=TS,
@@ -109,6 +157,7 @@ def out(tmp_path):
              "start_raasp": 0.6, "winner_kind": ("sobol", "raasp")[s]}
             for f in FAMILIES for m in MODELS for s in (0, 1) for t in TS],
         "kernel_dim_by_D": kernel_dim_rows(),
+        "lengthscale_vs_n": lengthscale_vs_n_rows(), "profile": profile, "profile_flatness": flat,
     }
     for name, table in tables.items():
         common.write_csv(tmp_path / "tables" / f"{name}.csv", table)
@@ -349,3 +398,51 @@ def test_the_dimension_figures_are_skipped_without_their_rows(out, capsys):
     (out / "tables" / "kernel_dim_by_D.csv").unlink()
     with pytest.raises(figures.Skip, match="absent"):
         figures.kernel_dim_heatmap(out / "tables", out / "figures")
+
+
+# --- the fits on Sobol designs ---
+
+
+def test_lengthscale_vs_n_shows_each_cells_lengthscale_site_by_group(out, axes):
+    figures.lengthscale_vs_n(out / "tables", out / "figures")
+    panels = axes()
+    assert len(panels) == 2 * 8  # two quantities by two families of four cells
+    titles = [ax.get_title() for ax in panels[:8]]
+    assert titles[0] == "aligned3\nAA\npassed 0.25" and titles[7] == "decoupled\nPL\npassed 0.75"
+    for ax, expected in zip(panels, [(0.8, 0.1)] * 8 + [(0.6, 0.2)] * 8):
+        lines = {line.get_linestyle(): line for line in ax.lines if len(line.get_xdata()) == 4}
+        assert [set(lines[style].get_ydata()) for style in ("-", "--")] == [{value} for value in expected]
+        assert all(list(line.get_xdata()) == [30, 60, 100, 200] for line in lines.values())
+    assert "posterior" not in panels[0].figure.get_suptitle()
+
+
+def test_the_profiles_are_shifted_to_zero_at_the_draws_own_value(out, axes):
+    figures.profile_active_inactive(out / "tables", out / "figures")
+    panels = axes()
+    assert len(panels) == 3 * 4  # three parts by two cells of two roles
+    assert [ax.get_title() for ax in panels[:4]] == [
+        "AA, active", "AA, inactive", "PL, active", "PL, inactive"]
+    expected = {"data_fit": ([0, 2, 4], [0, 0, 0]), "penalty": ([0, -1, -2],) * 2, "log_prior": ([0, 3, 6],) * 2}
+    for row, parts in zip((panels[:4], panels[4:8], panels[8:]), expected.values()):
+        for k, ax in enumerate(row):
+            assert ax.get_xscale() == "log" and len(ax.lines) == 4  # two seeds of two families
+            for line in ax.lines:
+                assert list(line.get_xdata()) == list(PROFILE_GRID)
+                assert list(line.get_ydata()) == parts[k % 2]
+    title = panels[0].figure.get_suptitle()
+    assert "n = 100" in title and "check: AA 0.50, PL 0.50" in title and "posterior" not in title
+
+
+def test_the_sobol_figures_are_skipped_without_their_tables(out, capsys):
+    for name in ("lengthscale_vs_n", "profile"):
+        (out / "tables" / f"{name}.csv").unlink()
+    assert figures.main([str(out)]) == 0
+    printed = capsys.readouterr().out
+    assert "lengthscale_vs_n: skipped, lengthscale_vs_n.csv is absent" in printed
+    assert "profile_active_inactive: skipped, profile.csv is absent" in printed
+
+
+def test_the_profile_figure_is_skipped_without_fits_at_n_100(out):
+    set_rows(out, "profile", lambda row: row if row["n"] == 200 else None)
+    with pytest.raises(figures.Skip, match="n = 100"):
+        figures.profile_active_inactive(out / "tables", out / "figures")

@@ -10,8 +10,6 @@ that is, or lies in, a runs root (`common.guard_out`). The inputs are the copies
 
 ## Modules
 
-`sobol_fits.py` and `ell_profile.py` are planned and do not exist yet.
-
 | file | content |
 |---|---|
 | `common.py` | loaders with their consistency checks, run inventory, coordinate groups, bootstrap over seeds |
@@ -24,13 +22,14 @@ that is, or lies in, a runs root (`common.guard_out`). The inputs are the copies
 | `infogain.py` | information gain against its ceiling |
 | `tier_a.py` | the command line that runs the modules above over the stored runs and writes the tables |
 | `kernel_dim.py` | the kernel matrix and the hyperparameter gradient against the dimension, offline |
-| `sobol_fits.py`, `ell_profile.py` | fits on Sobol designs, and likelihood profiles |
+| `sobol_fits.py` | new fits of the four cells on Sobol designs of growing size |
+| `ell_profile.py` | the lengthscales of those fits against their prior, and profiles of the density along one |
 | `acq_tables.py` | tables from the acquisition replays of `experiments/acq_replay.py` |
 | `figures.py` | every figure, from the tables only |
 | `report.py` | `REPORT.md`, `verdicts.csv`, `summary.json` |
 
-Table code uses numpy, scipy and the standard library; `prior_draws.py`, `infogain.py` and
-`kernel_dim.py` also load `sagp`, and with it jax and torch. Outputs go to `out/<STAMP>/`.
+Table code uses numpy, scipy and the standard library; `prior_draws.py`, `infogain.py`,
+`kernel_dim.py`, `sobol_fits.py` and `ell_profile.py` also load `sagp`, and with it jax and torch. Outputs go to `out/<STAMP>/`.
 
 ## The Tier A tables
 
@@ -116,6 +115,27 @@ Both tables hold two gradients per site: `grad_lik_*` of the marginal likelihood
 shows, and `grad_abs_mean__*` and `grad_share_below_1e-12__*` of the whole potential. The latter includes the
 prior, whose part does not vanish as D grows.
 
+## The Tier C2 tables
+
+    python sagp_analysis/mechanism/sobol_fits.py  --out FITS --family F --cell C [--seeds 0,1,...] [--ns 30,60,100,200] [--dry-run]
+    python sagp_analysis/mechanism/ell_profile.py --fits FITS --out O [--subset]
+
+test the claim UD-ell away from the BO runs. No stored run is read. `sobol_fits.py` runs NUTS, with the
+settings of the BO loop, on Sobol designs of `aligned3` and `decoupled`: 320 fits in full. It writes
+`FITS/<family>/<cell>/seed##/n###.npz` and one row per fit in `fits.csv` beside it, and skips a fit that has
+both. `ell_profile.py` reads them and writes to `O/tables/`; `O` may not lie in `FITS`:
+
+- `lengthscale_vs_n`, the draws of a group's lengthscales against their prior, by n. `within_contraction`
+  leaves out the spread between the coordinates, which the pooled `contraction` includes. A fit keeps 16
+  autocorrelated draws, so read the contrast between the groups.
+- `profile`, the data fit, complexity penalty and log prior along the lengthscale of one active and one
+  inactive coordinate, everything else fixed at one kept draw. The docstring of `ell_profile.py` says per cell
+  what moves. `profile_flatness` has the ranges and `profile_flatness_summary` their medians over seeds.
+- `crosschecks_sobol_fits` and `notes_sobol_fits`. The share of excluded fits is checked against Tier A's
+  `sampler_per_fit.csv`, so `O` is the output of the Tier A jobs. `--subset` leaves the checks unjudged.
+
+In these tables `share_fits_ok` is a column, the share of the seeds' fits that passed the convergence check.
+
 ## Tests
 
 From the repository root, with the `saasbo` conda environment:
@@ -142,7 +162,8 @@ The jobs on Triton are `run_tierA.sbatch` (tables, by family and Bencher task), 
 (information gain, by family) and `run_figures.sbatch` (merge, report and figures, after the other two).
 `run_acq_tables.sbatch` adds the Tier B tables to an existing stamp and repeats the report and the
 figures, after the replays of `slurm/mech_acq_replay.sbatch`. `run_kernel_dim.sbatch` (by cell) and, after
-it, `run_kernel_dim_figures.sbatch` do the same for the Tier C1 tables.
+it, `run_kernel_dim_figures.sbatch` do the same for the Tier C1 tables, and `slurm/mech_sobol_fits.sbatch`
+(GPU, by family and cell) and, after it, `run_profile.sbatch` for the Tier C2 tables.
 The head of each script gives its smoke and full submission lines. `REPO` and `STAMP` are required, and
 `REPO` must not be the shared checkout. `out/.gitignore` keeps parts, logs and smoke runs out of git.
 

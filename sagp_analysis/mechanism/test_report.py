@@ -135,6 +135,54 @@ def test_a_derived_number_has_the_seed_count_of_its_smallest_input(tables):
     assert "smallest n_seeds 4" in judge(tables, "UD-ell")["readout"]
 
 
+def write_sobol_fits(tables, ns=(100, 200)):
+    """`lengthscale_vs_n` and `profile_flatness_summary`: AA's rows at n = 200 hold the numbers below, scaled by
+    1.5 on decoupled, and every row that must not be read says 8.888."""
+    def rows(names, keys, own):
+        return [{"family": family, "cell": cell, "n": n, **dict(zip(names, key)),
+                 "median": (own[key] * (1.5 if family == "decoupled" else 1) if key in own
+                            and (cell, n) == (AA, 200) else 8.888),
+                 "low": 8.888, "high": 8.888, "n_seeds": 9 if family == "decoupled" else 10,
+                 "share_fits_ok": 0.2 if family == "decoupled" else 0.1}
+                for family in ("aligned3", "decoupled") for cell in (AA, PA) for n in ns for key in keys]
+    readouts = {("inactive", "kernel_ell", "within_contraction"): 0.04, ("inactive", "kernel_ell", "ks"): 0.06,
+                ("active", "kernel_ell", "within_contraction"): 0.5, ("active", "kernel_ell", "ks"): 0.4}
+    others = [("active", "_a_sq", "ks"), ("inactive", "kernel_ell", "contraction")]
+    common.write_csv(tables / "lengthscale_vs_n.csv",
+                     rows(("group", "site", "quantity"), [*others, *readouts], readouts))
+    ranges = {("inactive", "range_likelihood"): 0.002, ("active", "range_likelihood"): 30.0}
+    common.write_csv(tables / "profile_flatness_summary.csv",
+                     rows(("role", "quantity"), [("active", "range_log_prior"), *ranges], ranges))
+
+
+def test_ud_ell_quotes_the_sobol_designs_without_resting_on_them(tables):
+    write_contraction(tables, split(0.05, 8, 0), split(0.05, 8, 0), split(0.5, 8, 0))
+    before = judge(tables, "UD-ell")
+    assert before["verdict"] == "supported" and "Sobol" not in before["readout"]
+    write_sobol_fits(tables)
+    row = judge(tables, "UD-ell")
+    text = row["readout"]
+    assert "exploratory" in text and "no condition" in text and "8.888" not in text and "posterior" not in text
+    assert ("kernel_ell of AA at n = 200, inactive against active: aligned3 within_contraction 0.0400 against "
+            "0.500, ks 0.0600 against 0.400") in text
+    assert "decoupled within_contraction 0.0600 against 0.750, ks 0.0900 against 0.600" in text
+    assert "aligned3 0.00200 against 30.0; decoupled 0.00300 against 45.0" in text
+    assert "aligned3 0.10 of 10 fits, decoupled 0.20 of 9 fits" in text
+    assert text.startswith(before["readout"].rsplit("; ", 1)[0]) and text.endswith("smallest n_seeds 10")
+    assert {k: v for k, v in row.items() if k != "readout"} == {
+        k: v for k, v in before.items() if k != "readout"}
+
+
+def test_ud_ell_names_what_the_sobol_tables_lack(tables):
+    write_contraction(tables, split(0.05, 8, 0), split(0.05, 8, 0), split(0.5, 8, 0))
+    write_sobol_fits(tables, ns=(30,))  # as in a smoke run
+    assert "no fit of AA at n = 200" in judge(tables, "UD-ell")["readout"]
+    write_sobol_fits(tables)
+    (tables / "profile_flatness_summary.csv").unlink()
+    text = judge(tables, "UD-ell")["readout"]
+    assert "within_contraction 0.0400 against 0.500" in text and "aligned3 absent against absent" in text
+
+
 # --- the other rules ---
 
 
@@ -498,6 +546,23 @@ def test_the_report_holds_the_notes_and_checks_of_the_kernel_dim_tables(tables):
     assert "- `tables/kernel_dim_by_D.csv`: A note on dimensions." in text and "## Other tables" not in text
     assert "| dense_collapse |" in text and "`figures/kernel_dim_heatmap`" in text
     assert "`figures/offdiag_vs_D`" in text and "prior draws" in text
+    assert json.loads((out / "summary.json").read_text())["crosschecks"]["failed"] == 1
+
+
+def test_the_report_holds_the_notes_and_checks_of_the_sobol_fits(tables):
+    out = tables.parent
+    write_sobol_fits(tables)
+    common.write_csv(tables / "crosschecks_sobol_fits.csv", [
+        {"check": "fits_found", "scope": "all", "value": 319, "expected": 320, "tolerance": 0, "passed": 0,
+         "note": ""}])
+    common.write_csv(tables / "notes_sobol_fits.csv", [
+        {"table": "lengthscale_vs_n", "note": "A note on designs."},
+        {"table": "crosschecks_sobol_fits", "note": "A note on checks."}])
+    assert report.main(["--out", str(out), "--repo", str(REPO)]) == 0
+    text = (out / "REPORT.md").read_text()
+    assert "- `tables/lengthscale_vs_n.csv`: A note on designs." in text and "## Other tables" not in text
+    assert "| fits_found |" in text and "`figures/lengthscale_vs_n`" in text
+    assert "`figures/profile_active_inactive`" in text and "posterior" not in text.replace("not a posterior", "")
     assert json.loads((out / "summary.json").read_text())["crosschecks"]["failed"] == 1
 
 

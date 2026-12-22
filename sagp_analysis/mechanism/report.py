@@ -2,8 +2,8 @@
 
     python report.py --out O --repo P
 
-reads `O/tables/`, which `tier_a.py merge`, for Tier B `acq_tables.py` and for Tier C1
-`kernel_dim.py merge` write, and writes `O/verdicts.csv`, `O/REPORT.md` and `O/summary.json`. The analyses
+reads `O/tables/`, which `tier_a.py merge`, for Tier B `acq_tables.py`, for Tier C1 `kernel_dim.py merge` and
+for Tier C2 `ell_profile.py` write, and writes `O/verdicts.csv`, `O/REPORT.md` and `O/summary.json`. The analyses
 are exploratory and outside the preregistered questions SQ1 to SQ3; a verdict here alters no preregistered
 conclusion.
 
@@ -38,7 +38,9 @@ AQ-act: supported if the acquisition gradient per active coordinate at the start
     (`acq_by_group_reproduced`), which decides nothing.
 UD-ell: supported if the inactive `kernel_ell` has a contraction and a Kolmogorov-Smirnov distance both
     below 0.10 and the active contraction exceeds the inactive one by at least 0.20, contradicted if the
-    inactive contraction exceeds 0.30 (`contraction_by_t`, `contraction` and `ks`).
+    inactive contraction exceeds 0.30 (`contraction_by_t`, `contraction` and `ks`). Where Tier C2 has fitted the
+    cells on Sobol designs (`lengthscale_vs_n`, `profile_flatness_summary`), the readout quotes its numbers for
+    AA at n = 200, which decide nothing.
 UD-prior: supported if the pointer to the comparison with the R2-D2 prior exists (`r2d2_pointer.json`),
     which is the test of this claim and is not repeated.
 UD-samp: supported if the lengthscales have the largest finite R-hat of the three parameter groups in at
@@ -95,7 +97,7 @@ COLUMNS = ("claim", "expectation", "readout", "value", "interval", "verdict", "t
 NOTE = ("exploratory; interval is the range of the family medians, not an interval over seeds, which is in "
         "the per-family table of REPORT.md")
 POINTER = "r2d2_pointer.json"
-CROSSCHECKS = ("crosschecks", "crosschecks_acq", "crosschecks_kernel_dim")
+CROSSCHECKS = ("crosschecks", "crosschecks_acq", "crosschecks_kernel_dim", "crosschecks_sobol_fits")
 
 Read = Callable[[str], list[dict[str, str]]]
 
@@ -305,6 +307,33 @@ def kernel_dim_remark(read: Read) -> str:
             f"n = 100: {'; '.join(parts)}")
 
 
+def sobol_fits_remark(read: Read) -> str:
+    """Tier C2's readouts of AA's lengthscales away from the BO runs, which are no condition."""
+    table = _optional(read, "lengthscale_vs_n")
+    if not table:
+        return ""
+    head = "; Tier C2 (exploratory, fits on Sobol designs, no condition)"
+    rows = [row for row in table if (row["cell"], row["n"], row["site"]) == (AA, "200", "kernel_ell")]
+    ranges = [row for row in _optional(read, "profile_flatness_summary")
+              if (row["cell"], row["n"], row["quantity"]) == (AA, "200", "range_likelihood")]
+    if not rows:
+        return f"{head}: no fit of AA at n = 200"
+
+    def against(table: list[dict[str, str]], **where) -> str:
+        medians = {row.get("group") or row.get("role"): f"{float(row['median']):#.3g}".rstrip(".") for row in table
+                   if all(row[column] == value for column, value in where.items())}
+        return f"{medians.get('inactive', 'absent')} against {medians.get('active', 'absent')}"
+    fits = {row["family"]: f"{float(row['share_fits_ok']):.2f} of {row['n_seeds']} fits" for row in rows}
+    draws = "; ".join(
+        f"{family} within_contraction {against(rows, family=family, quantity='within_contraction')}, "
+        f"ks {against(rows, family=family, quantity='ks')}" for family in fits)
+    profiles = "; ".join(f"{family} {against(ranges, family=family)}" for family in fits)
+    shares = ", ".join(f"{family} {share}" for family, share in fits.items())
+    return (f"{head}, kernel_ell of AA at n = 200, inactive against active: {draws}; range of data_fit + penalty "
+            f"along one such coordinate's lengthscale, inactive against active: {profiles}; share that passed "
+            f"the convergence check: {shares}")
+
+
 def size_difference(read: Read) -> dict[str, Value]:
     return {"aligned10 minus aligned3": Value(float(row["difference"]),
                                               min(int(row["n_aligned3"]), int(row["n_aligned10"])))
@@ -427,7 +456,8 @@ CLAIMS = (
                    Condition("below", (0.10,))),
            Readout("active minus inactive contraction", contraction_gap,
                    Condition("at least", (0.20,)))),
-          remark=fits_ok("contraction_by_t", site="kernel_ell", group="inactive")),
+          remark=lambda read: fits_ok("contraction_by_t", site="kernel_ell", group="inactive")(read)
+          + sobol_fits_remark(read)),
     Claim("UD-prior", "The hyperprior is a modeling assumption.", POINTER,
           "none (the thesis's fig:exp-twin-over-t)"),
     Claim("UD-samp", "Directions that the data leave undetermined are demanding for the sampler.",
@@ -610,6 +640,16 @@ SECTIONS = (
             "diagonal, so its matrix is not diagonal there for a reason other than the one HP-K names. Where D "
             "exceeds n, the coordinates of a Sobol design are correlated, which keeps the additive kernels in "
             "`dense` further from diagonal than independent points would."),
+    Section("Lengthscales on Sobol designs (C2)",
+            ("lengthscale_vs_n", "profile_flatness_summary", "profile_flatness", "profile"),
+            ("lengthscale_vs_n", "profile_active_inactive"),
+            "Exploratory: new fits of the four cells with the loop's sampler settings, on Sobol designs instead of "
+            "the points a run chose. The readouts describe the draws each fit kept, and are to be read beside "
+            "`share_fits_ok`. A fit keeps 16 autocorrelated draws, so `within_contraction` is biased upward: read "
+            "the contrast between the active and the inactive group. The profiles are conditional, one parameter "
+            "moved with all others fixed at one kept draw, so a flat profile says that the data do not inform "
+            "that parameter there, not everywhere. In the lengthscale cells the profiled parameter is also the "
+            "coordinate's relevance."),
 )
 
 
@@ -633,7 +673,7 @@ def inventory_counts(rows: list[dict[str, str]]) -> dict[str, dict[str, int]]:
 
 
 def crosschecks(read: Read) -> list[dict[str, str]]:
-    """Those of the Tier A tables, of the replay tables and of the tables against the dimension."""
+    """Those of the Tier A tables, the replay tables, and the Tier C1 and C2 tables."""
     return [row for name in CROSSCHECKS for row in _optional(read, name)]
 
 
@@ -694,7 +734,7 @@ def section_text(section: Section, notes: dict[str, str]) -> str:
 
 def report_text(stamp: str, verdicts: list[dict], found: list, read: Read) -> str:
     notes = {row["table"]: row["note"]
-             for name in ("notes", "notes_acq", "notes_kernel_dim") for row in _optional(read, name)}
+             for name in ("notes", "notes_acq", "notes_kernel_dim", "notes_sobol_fits") for row in _optional(read, name)}
     named = {name for section in SECTIONS for name in section.tables}
     named |= {"inventory", *CROSSCHECKS}
     others = [f"- `tables/{name}.csv`: {note}" for name, note in notes.items() if name not in named]
