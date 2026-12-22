@@ -205,6 +205,26 @@ def test_a_family_without_one_bin_is_drawn(out):
     assert "inheritance.png" in drawn(out)
 
 
+def test_inheritance_stacks_five_parts_that_split_the_equal_ones(out, axes):
+    share = {"share_equal": 0.6, "share_equal_interior": 0.05, "share_equal_bound": 0.55, "share_near": 0.1,
+             "share_new_bound": 0.2, "share_other": 0.1}
+    common.write_csv(out / "tables" / "inheritance_by_bin.csv", [
+        {**row, "median": share[row["quantity"]]}
+        for row in rows(FAMILIES, METHODS, share, group=("inactive",), t_bin=("20-39",))])
+    figures.inheritance(out / "tables", out / "figures")
+    for ax in axes():
+        heights = [bar.get_height() for bar in ax.patches]
+        assert heights[::len(METHODS)] == pytest.approx([0.05, 0.55, 0.1, 0.2, 0.1])  # one stack, summing to 1
+    title = axes()[0].figure.get_suptitle()
+    assert "interior" in title and "at the same bound" in title and "by chance" in title
+
+
+def test_inheritance_is_not_drawn_from_a_table_without_the_split(out):
+    set_rows(out, "inheritance_by_bin", lambda row: None if row["quantity"].startswith("share_equal_") else row)
+    with pytest.raises(figures.Skip, match="share_equal_interior"):
+        figures.inheritance(out / "tables", out / "figures")
+
+
 def test_a_table_without_the_ratio_skips_its_figure(out, capsys):
     common.write_csv(out / "tables" / "infogain_by_t.csv", rows(FAMILIES, CELLS, ("ig",), t=TS))
     assert figures.main([str(out)]) == 0

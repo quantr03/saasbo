@@ -56,7 +56,8 @@ METHODS = tuple(COLOR)
 CELLS = METHODS[:4]
 AMPLITUDE = ("product-amplitude", "additive-amplitude")
 LENGTHSCALE = ("product-lengthscale", "additive-lengthscale")
-KINDS = {"share_equal": ("same value as the parent", "#52514e"),
+KINDS = {"share_equal_interior": ("same value as the parent, in the interior", "#52514e"),
+         "share_equal_bound": ("at the same bound as the parent", "#d8a19c"),
          "share_near": ("within 0.005 of the parent", "#b0aea6"),
          "share_new_bound": ("moved onto 0 or 1", "#b3261e"),
          "share_other": ("any other value", "#e3e1da")}
@@ -185,6 +186,8 @@ def inheritance(tables: Path, out: Path) -> None:
     table = table[(table.group == "inactive") & table.quantity.isin(KINDS)]
     if table.empty:
         raise Skip("inheritance_by_bin.csv has no inactive group")
+    if missing := set(KINDS) - set(table.quantity):  # as in the tables of an earlier version
+        raise Skip(f"inheritance_by_bin.csv has no {' or '.join(sorted(missing))}")
     bins = sorted(table.t_bin.unique(), key=lambda t_bin: int(t_bin.split("-")[0]))
     methods = [method for method in METHODS if (table.method == method).any()]
     fig, axes, scopes = panels(table, common.FAMILIES, [f"t = {b}\nshare" for b in bins], sharey=True)
@@ -201,7 +204,10 @@ def inheritance(tables: Path, out: Path) -> None:
             ax.grid(axis="x", visible=False)
             ax.set_axisbelow(True)
     finish(fig, axes, out, "inheritance",
-           "Inactive coordinates of a query against the earlier point it shares most values with\n"
+           "Inactive coordinates of a query against the earlier point it shares most values with, its parent\n"
+           "equal to the parent's in the interior, equal at the same bound, near, moved onto a bound, other. Only "
+           "the first is evidence of inheritance:\n"
+           "queries pushed to the bounds independently agree there by chance\n"
            "bars: medians over seeds of each share, so a stack need not sum to exactly 1",
            [Patch(color=color, label=label) for label, color in KINDS.values()], xlabel=None)
 

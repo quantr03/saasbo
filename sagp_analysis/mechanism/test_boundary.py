@@ -121,6 +121,28 @@ def test_inheritance_counts(root, seed):
     assert shares(rows[4]) == [3 / 6, 1 / 6, 0, 2 / 6]
 
 
+@pytest.mark.parametrize("seed", fixture.SEEDS)
+def test_an_equal_coordinate_is_told_apart_by_whether_it_is_at_a_bound(root, seed):
+    # By hand, the coordinates equal to the parent's: 1, 2, 3, 5 in the interior at t = 3; 0 at 1.0 and 4 at
+    # 0.5 at t = 4; 0, 2, 3, 5 at a bound at t = 5; 0, 1, 2 at a bound at t = 6; 0 and 2 at a bound and 3 at
+    # 0.25 at t = 7. Seed 1 swaps the ends.
+    rows = boundary.inheritance_rows(load(root, AA, seed), ALL)
+    assert [r["share_equal_interior"] for r in rows] == [4 / 6, 1 / 6, 0, 0, 1 / 6]
+    assert [r["share_equal_bound"] for r in rows] == [0, 1 / 6, 4 / 6, 3 / 6, 2 / 6]
+    for row in rows:
+        assert row["share_equal"] == pytest.approx(row["share_equal_interior"] + row["share_equal_bound"])
+
+
+def test_points_pushed_to_the_bounds_independently_are_equal_only_there(root):
+    run, rng = load(root, AA), np.random.default_rng(0)
+    X = rng.random((40, fixture.D))
+    pushed = rng.random(X.shape) < 0.8
+    X[pushed] = rng.integers(0, 2, pushed.sum())
+    rows = boundary.inheritance_rows(dataclasses.replace(run, X=X), ALL)
+    assert {r["share_equal_interior"] for r in rows} == {0.0}
+    assert np.mean([r["share_equal_bound"] for r in rows]) > 0.4  # though nothing was inherited
+
+
 def test_inheritance_splits_by_group_with_one_parent(root):
     run = load(root, AA)
     rows = boundary.inheritance_rows(run, common.coordinate_groups(run, None))
@@ -205,7 +227,8 @@ def test_summarize_other_rows_and_keys(root):
     table = boundary.summarize(inherited, by=("family", "method", "group", "t_bin"),
                                bins=((3, 3),))
     assert [(r["quantity"], r["median"]) for r in table] == [
-        ("share_equal", 4 / 6), ("share_near", 0), ("share_new_bound", 1 / 6), ("share_other", 1 / 6)]
+        ("share_equal", 4 / 6), ("share_equal_interior", 4 / 6), ("share_equal_bound", 0),
+        ("share_near", 0), ("share_new_bound", 1 / 6), ("share_other", 1 / 6)]
 
 
 @pytest.mark.parametrize("by", [("family", "group"), ("method", "group")])

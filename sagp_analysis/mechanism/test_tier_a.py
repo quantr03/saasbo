@@ -195,6 +195,19 @@ def test_boundary_per_run_has_the_known_shares(parts):
     assert {r["group"] for r in rows if r["share_correct_end"]} == {"active_opt_bound"}
 
 
+def test_inheritance_splits_the_equal_coordinates_by_the_bound(parts):
+    rows = read(parts / "inheritance_by_bin__aligned3.csv")
+    # By hand, of the inactive coordinates 0, 2, 3, 5: equal to the parent's in the interior 3, 0, 0, 0, 1 at
+    # t = 3..7, and at a bound 0, 1, 4, 2, 2.
+    expected = {"share_equal": 13 / 20, "share_equal_interior": 4 / 20, "share_equal_bound": 9 / 20}
+    for quantity, value in expected.items():
+        assert [float(v) for v in pick(rows, "median", method=AA, group="inactive", quantity=quantity)] == [
+            pytest.approx(value)]
+    note = tier_a.NOTES["inheritance_by_bin"]
+    assert "share_equal 0.43" in note and "0.58" in note
+    assert "only share_equal_interior is evidence of inheritance" in note
+
+
 def test_model_groups_leave_out_an_iteration_without_a_fit(parts):
     rows = read(parts / "boundary_per_run__aligned3.csv")
     counts = pick(rows, "n_iterations", method=DSP, group="model_active", band=0.0)
@@ -711,3 +724,4 @@ def test_merge_survives_a_thesis_table_it_cannot_read(out, root, tmp_path, damag
 def test_notes_say_which_rows_depend_on_the_draws():
     for name in ("boundary_by_t", "boundary_per_run", "inheritance_by_bin", "otsd_by_t"):
         assert "model_active and model_inactive depend on the draws the loop used" in tier_a.NOTES[name]
+        assert "1 minus share_excluded in sampler_all_fits" in tier_a.NOTES[name]

@@ -86,7 +86,9 @@ _DRAWS = "The draws are those the loop used, not a posterior: read them beside s
 _SPLIT = ("On the Bencher tasks no active set is known. The dominant/secondary split is defined from "
           "where the best points of dsp_map sit on the border")
 _MODEL = ("The rows of model_active and model_inactive depend on the draws the loop used, through "
-          "p_active, unlike those of the objective's own groups.")
+          "p_active, unlike those of the objective's own groups. The share of a cell's fits that passed "
+          "the convergence check is, on the synthetic families, 1 minus share_excluded in "
+          "sampler_all_fits.")
 _PASSED = ("Restricted to the fits that passed the convergence check. On the synthetic families the "
            "amplitude cells pass in none of their fits, so for them it is empty by the data.")
 NOTES = {
@@ -100,7 +102,12 @@ NOTES = {
                         "circular and is shown only beside the unsplit share (group all). "
                         f"{_MODEL}",
     "inheritance_by_bin": "Exploratory. Shares of a group's coordinates by their relation to the "
-                          f"query's parent. {_SPLIT}, so the share of new bounds split that way is "
+                          "query's parent. share_equal is the sum of share_equal_interior and "
+                          "share_equal_bound, and only share_equal_interior is evidence of inheritance: "
+                          "points pushed to the bounds agree there by chance. With D = 100 and t from 100, "
+                          "independent made-up queries with 80 % of their coordinates at a random bound have "
+                          "share_equal 0.43, and with 95 % 0.58, all of it at the bounds. "
+                          f"{_SPLIT}, so the shares at the bounds split that way are "
                           f"circular. {_MODEL}",
     "faces_by_t": "Exploratory. Faces and vertices of the box of active coordinates visited by the BO "
                   "queries up to t.",

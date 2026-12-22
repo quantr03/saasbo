@@ -21,7 +21,8 @@ BANDS = (0.0, 0.005, 0.05)  # exact; five RAASP sigmas; the band of the thesis's
 NEAR = 5e-3  # the largest move of a coordinate that still counts as near its parent
 QUANTITIES = (
     "share", "share_correct_end",
-    "share_equal", "share_near", "share_new_bound", "share_other",
+    "share_equal", "share_equal_interior", "share_equal_bound",
+    "share_near", "share_new_bound", "share_other",
     "faces_visited", "vertices_visited", "queries_at_a_vertex",
 )  # the columns `summarize` reduces
 
@@ -78,16 +79,22 @@ def inheritance_rows(run: common.Run, groups: dict[str, np.ndarray]) -> list[dic
     any point has parent t - 1. Each coordinate is the first that applies of `equal` (the same float
     as the parent's), `new_bound` (at 0 or 1, where the parent is not at that end), `near` (within
     `NEAR` of the parent's) and `other`, so the four shares sum to 1.
+
+    `share_equal` is the sum of `share_equal_interior`, where the shared value lies strictly inside
+    (0, 1), and `share_equal_bound`, where both are at the same bound. Only the former is evidence of
+    inheritance: two points pushed to the bounds independently agree there by chance, and the parent is
+    chosen among all earlier points to agree the most.
     """
     rows = []
     for t in range(run.n_init, len(run.X)):
         x = run.X[t]
         n_equal = (run.X[:t] == x).sum(axis=1)
         parent = int(np.flatnonzero(n_equal == n_equal.max())[-1])
-        equal = run.X[parent] == x
-        new_bound = ~equal & at_bound(x, 0.0)
+        equal, bound = run.X[parent] == x, at_bound(x, 0.0)
+        new_bound = ~equal & bound
         near = ~equal & ~new_bound & (np.abs(x - run.X[parent]) <= NEAR)
-        kinds = {"equal": equal, "near": near, "new_bound": new_bound,
+        kinds = {"equal": equal, "equal_interior": equal & ~bound, "equal_bound": equal & bound,
+                 "near": near, "new_bound": new_bound,
                  "other": ~(equal | new_bound | near)}
         for name, members in _members(run, groups, t):
             rows.append({**_identity(run, t), "group": name, "n_coords": int(members.sum()),
