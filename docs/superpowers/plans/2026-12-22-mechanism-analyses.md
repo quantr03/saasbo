@@ -127,7 +127,7 @@ sagp_analysis/mechanism/            code beside the existing analysis code; outp
   prior_draws.py   A4: prior draws of every site of the four cells        (needs sagp)
   infogain.py      A6 c                                                    (needs sagp)
   kernel_dim.py    C1                                                      (needs sagp)
-  profile.py       C2 b                                                    (needs sagp)
+  ell_profile.py   C2 b                                                    (needs sagp)
   sobol_fits.py    C2 a: CLI around experiments.identify.identify          (needs sagp)
   acq_tables.py    B: tables from the replay records
   figures.py       every figure, from tables/ only                         (analysis venv)
@@ -445,11 +445,11 @@ Per (cell, D, n, rep): X is an n-point scrambled Sobol design, y the standardize
 - [ ] **[SUBMITS TO TRITON]** Smoke: `SMOKE=1 --array=0` (additive/amplitude, D in {10, 100}, n = 20, one repetition). Read: peak memory, seconds per gradient at D = 100; extrapolate to D = 1000 (the (n, n, D) arrays grow tenfold) and adjust `--mem` before the full step if the estimate exceeds 16 G.
 - [ ] **[SUBMITS TO TRITON]** Full array 0-3; figures `kernel_dim_heatmap` (D against `ell0`, one panel per cell, gradient magnitude; the layout of Figure 1) and `offdiag_vs_D`. Cross-check: at D = 100 the `prior`-setting off-diagonal statistic of each cell lies within the range that Task 6's job found on the stored t = 20 fits.
 
-### Task 12: `sobol_fits.py`, `profile.py` (C2) and their jobs
+### Task 12: `sobol_fits.py`, `ell_profile.py` (C2; not `profile.py`, which would shadow the standard library module that `cProfile` imports) and their jobs
 
 Tests UD-ell away from the BO trajectory; mirrors Figures 6 and 7.
 
-`sobol_fits.py` is a CLI around `experiments.identify.identify(objective, cell, n, seed, sobol_n=64)` (the Sobol-index readout is not read here) for `n` in (30, 60, 100, 200), the grid of the brief's SQ1; it writes `<out>/<family>/<cell>/seed##/n###.npz` (the retained draws, X, z) and one CSV row of diagnostics per fit. Families `aligned3` and `decoupled`, ten seeds, four cells: 320 fits. `profile.py`, per fit, takes the retained draw of largest log joint density, picks the active coordinate of largest share and the first inactive coordinate, and evaluates along a 41-point log grid of that coordinate's lengthscale (amplitude cells: `kernel_ell` in [0.05, 20]; lengthscale cells: `kernel_inv_length_sq` in [1e-4, 1e2]) the three rows of Figure 7, data fit, complexity penalty and log prior, all else fixed.
+`sobol_fits.py` is a CLI around `experiments.identify.identify(objective, cell, n, seed, sobol_n=64)` (the Sobol-index readout is not read here) for `n` in (30, 60, 100, 200), the grid of the brief's SQ1; it writes `<out>/<family>/<cell>/seed##/n###.npz` (the retained draws, X, z) and one CSV row of diagnostics per fit. Families `aligned3` and `decoupled`, ten seeds, four cells: 320 fits. `ell_profile.py`, per fit, takes the retained draw of largest log joint density, picks the active coordinate of largest share and the first inactive coordinate, and evaluates along a 41-point log grid of that coordinate's lengthscale (amplitude cells: `kernel_ell` in [0.05, 20]; lengthscale cells: `kernel_inv_length_sq` in [1e-4, 1e2]) the three rows of Figure 7, data fit, complexity penalty and log prior, all else fixed.
 
 **Interfaces:**
 
