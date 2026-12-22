@@ -1,0 +1,23 @@
+{
+  "stamp": "2026-12-22-1527",
+  "git_head": "e97bf63ffdda4a3dddc986f532298375e719a1a1",
+  "python": "3.11.16",
+  "numpy": "2.4.6",
+  "inventory": {
+    "synthetic": {
+      "expected": 560,
+      "found": 560,
+      "complete": 560
+    },
+    "bencher": {
+      "expected": 90,
+      "found": 90,
+      "complete": 90
+    }
+  },
+  "crosschecks": {
+    "passed": 127,
+    "failed": 0,
+    "not_applicable": 14
+  }
+}

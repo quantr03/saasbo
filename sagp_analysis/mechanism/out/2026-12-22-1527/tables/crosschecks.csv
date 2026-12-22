@@ -1,0 +1,142 @@
+check,scope,value,expected,tolerance,passed,note
+runs_failed,aligned3,0,0,0,1,runs refused on loading are not counted here but in inventory
+sobol_exact_share_zero,aligned3,0,0,0,1,"coordinates of BO queries at exactly 0 or 1, 10 runs"
+otsd_shared_design,aligned3,0.0,0,1e-12,1,"largest spread over the methods of a seed, 10 seeds"
+sobol_otsd_norm_below_one,aligned3,0.05956338336910267,< 1,,1,"largest at the last iteration, 10 runs"
+native_median_matches_coords,aligned3/additive-amplitude/seed00/t100,0.0,0,1e-09,1,largest relative error over the coordinates
+native_median_matches_coords,aligned3/additive-amplitude/seed01/t100,0.0,0,1e-09,1,largest relative error over the coordinates
+native_median_matches_coords,aligned3/additive-amplitude/seed02/t100,0.0,0,1e-09,1,largest relative error over the coordinates
+lead_inactive_exact_share,aligned3/additive-amplitude,0.7723940435280643,0.75-0.78,,,"median over 10 seeds, all BO rows; expected is the laptop lead, and a disagreement is a finding"
+lead_inactive_exact_share,aligned3/additive-lengthscale,0.9672394043528064,0.96,,,"median over 10 seeds, all BO rows; expected is the laptop lead, and a disagreement is a finding"
+lead_inactive_exact_share,aligned3/product-amplitude,0.8376575028636886,0.82-0.85,,,"median over 10 seeds, all BO rows; expected is the laptop lead, and a disagreement is a finding"
+lead_inactive_exact_share,aligned3/product-lengthscale,0.9728808705612829,0.78-0.96,,,"median over 10 seeds, all BO rows; expected is the laptop lead, and a disagreement is a finding"
+lead_inactive_exact_share,aligned3/dsp_map,0.3233390607101947,0.25-0.30,,,"median over 10 seeds, all BO rows; expected is the laptop lead, and a disagreement is a finding"
+lead_inactive_exact_share,aligned3/oracle_S,0.0,0.00,,,"median over 10 seeds, all BO rows; expected is the laptop lead, and a disagreement is a finding"
+lead_inactive_exact_share,aligned3/sobol,0.0,0.00,,,"median over 10 seeds, all BO rows; expected is the laptop lead, and a disagreement is a finding"
+runs_failed,aligned3,0,0,0,1,runs refused on loading are not counted here but in inventory
+kernel_diag_matches,aligned3/additive-amplitude/seed00/t100,2.220446049250313e-16,0,1e-10,1,largest absolute error over the points
+infogain_linalg_failures,aligned3,0,0,0,1,
+runs_failed,aligned10,0,0,0,1,runs refused on loading are not counted here but in inventory
+sobol_exact_share_zero,aligned10,0,0,0,1,"coordinates of BO queries at exactly 0 or 1, 10 runs"
+otsd_shared_design,aligned10,0.0,0,1e-12,1,"largest spread over the methods of a seed, 10 seeds"
+sobol_otsd_norm_below_one,aligned10,0.05956338336910267,< 1,,1,"largest at the last iteration, 10 runs"
+native_median_matches_coords,aligned10/additive-amplitude/seed00/t100,0.0,0,1e-09,1,largest relative error over the coordinates
+native_median_matches_coords,aligned10/additive-amplitude/seed01/t100,0.0,0,1e-09,1,largest relative error over the coordinates
+native_median_matches_coords,aligned10/additive-amplitude/seed02/t100,0.0,0,1e-09,1,largest relative error over the coordinates
+incumbent_share_aligned10,aligned10/additive-amplitude,0.5000000000000001,0.5,0.005,1,mean over 10 of 10 seeds
+incumbent_share_aligned10,aligned10/additive-lengthscale,0.51,0.51,0.005,1,mean over 10 of 10 seeds
+runs_failed,aligned10,0,0,0,1,runs refused on loading are not counted here but in inventory
+kernel_diag_matches,aligned10/additive-amplitude/seed00/t100,3.1086244689504383e-15,0,1e-10,1,largest absolute error over the points
+infogain_linalg_failures,aligned10,0,0,0,1,
+runs_failed,anti_aligned,0,0,0,1,runs refused on loading are not counted here but in inventory
+sobol_exact_share_zero,anti_aligned,0,0,0,1,"coordinates of BO queries at exactly 0 or 1, 10 runs"
+otsd_shared_design,anti_aligned,0.0,0,1e-12,1,"largest spread over the methods of a seed, 10 seeds"
+sobol_otsd_norm_below_one,anti_aligned,0.05956338336910267,< 1,,1,"largest at the last iteration, 10 runs"
+native_median_matches_coords,anti_aligned/additive-amplitude/seed00/t100,0.0,0,1e-09,1,largest relative error over the coordinates
+native_median_matches_coords,anti_aligned/additive-amplitude/seed01/t100,0.0,0,1e-09,1,largest relative error over the coordinates
+native_median_matches_coords,anti_aligned/additive-amplitude/seed02/t100,0.0,0,1e-09,1,largest relative error over the coordinates
+runs_failed,anti_aligned,0,0,0,1,runs refused on loading are not counted here but in inventory
+kernel_diag_matches,anti_aligned/additive-amplitude/seed00/t100,1.8984813721090177e-14,0,1e-10,1,largest absolute error over the points
+infogain_linalg_failures,anti_aligned,0,0,0,1,
+runs_failed,decoupled,0,0,0,1,runs refused on loading are not counted here but in inventory
+sobol_exact_share_zero,decoupled,0,0,0,1,"coordinates of BO queries at exactly 0 or 1, 10 runs"
+otsd_shared_design,decoupled,0.0,0,1e-12,1,"largest spread over the methods of a seed, 10 seeds"
+sobol_otsd_norm_below_one,decoupled,0.05956338336910267,< 1,,1,"largest at the last iteration, 10 runs"
+native_median_matches_coords,decoupled/additive-amplitude/seed00/t100,0.0,0,1e-09,1,largest relative error over the coordinates
+native_median_matches_coords,decoupled/additive-amplitude/seed01/t100,0.0,0,1e-09,1,largest relative error over the coordinates
+native_median_matches_coords,decoupled/additive-amplitude/seed02/t100,0.0,0,1e-09,1,largest relative error over the coordinates
+lead_inactive_exact_share,decoupled/additive-amplitude,0.742602657004831,0.75-0.78,,,"median over 10 seeds, all BO rows; expected is the laptop lead, and a disagreement is a finding"
+lead_inactive_exact_share,decoupled/additive-lengthscale,0.9683876811594203,0.96,,,"median over 10 seeds, all BO rows; expected is the laptop lead, and a disagreement is a finding"
+lead_inactive_exact_share,decoupled/product-amplitude,0.846286231884058,0.82-0.85,,,"median over 10 seeds, all BO rows; expected is the laptop lead, and a disagreement is a finding"
+lead_inactive_exact_share,decoupled/product-lengthscale,0.7885265700483093,0.78-0.96,,,"median over 10 seeds, all BO rows; expected is the laptop lead, and a disagreement is a finding"
+lead_inactive_exact_share,decoupled/dsp_map,0.2242451690821256,0.25-0.30,,,"median over 10 seeds, all BO rows; expected is the laptop lead, and a disagreement is a finding"
+lead_inactive_exact_share,decoupled/oracle_S,0.0,0.00,,,"median over 10 seeds, all BO rows; expected is the laptop lead, and a disagreement is a finding"
+lead_inactive_exact_share,decoupled/sobol,0.0,0.00,,,"median over 10 seeds, all BO rows; expected is the laptop lead, and a disagreement is a finding"
+runs_failed,decoupled,0,0,0,1,runs refused on loading are not counted here but in inventory
+kernel_diag_matches,decoupled/additive-amplitude/seed00/t100,5.35682609381638e-15,0,1e-10,1,largest absolute error over the points
+infogain_linalg_failures,decoupled,0,0,0,1,
+runs_failed,interaction_g0.00,0,0,0,1,runs refused on loading are not counted here but in inventory
+sobol_exact_share_zero,interaction_g0.00,0,0,0,1,"coordinates of BO queries at exactly 0 or 1, 10 runs"
+otsd_shared_design,interaction_g0.00,0.0,0,1e-12,1,"largest spread over the methods of a seed, 10 seeds"
+sobol_otsd_norm_below_one,interaction_g0.00,0.05956338336910267,< 1,,1,"largest at the last iteration, 10 runs"
+native_median_matches_coords,interaction_g0.00/additive-amplitude/seed00/t100,0.0,0,1e-09,1,largest relative error over the coordinates
+native_median_matches_coords,interaction_g0.00/additive-amplitude/seed01/t100,0.0,0,1e-09,1,largest relative error over the coordinates
+native_median_matches_coords,interaction_g0.00/additive-amplitude/seed02/t100,0.0,0,1e-09,1,largest relative error over the coordinates
+runs_failed,interaction_g0.00,0,0,0,1,runs refused on loading are not counted here but in inventory
+kernel_diag_matches,interaction_g0.00/additive-amplitude/seed00/t100,5.051514762044462e-15,0,1e-10,1,largest absolute error over the points
+infogain_linalg_failures,interaction_g0.00,0,0,0,1,
+runs_failed,interaction_g0.25,0,0,0,1,runs refused on loading are not counted here but in inventory
+sobol_exact_share_zero,interaction_g0.25,0,0,0,1,"coordinates of BO queries at exactly 0 or 1, 10 runs"
+otsd_shared_design,interaction_g0.25,0.0,0,1e-12,1,"largest spread over the methods of a seed, 10 seeds"
+sobol_otsd_norm_below_one,interaction_g0.25,0.05956338336910267,< 1,,1,"largest at the last iteration, 10 runs"
+native_median_matches_coords,interaction_g0.25/additive-amplitude/seed00/t100,0.0,0,1e-09,1,largest relative error over the coordinates
+native_median_matches_coords,interaction_g0.25/additive-amplitude/seed01/t100,0.0,0,1e-09,1,largest relative error over the coordinates
+native_median_matches_coords,interaction_g0.25/additive-amplitude/seed02/t100,0.0,0,1e-09,1,largest relative error over the coordinates
+runs_failed,interaction_g0.25,0,0,0,1,runs refused on loading are not counted here but in inventory
+kernel_diag_matches,interaction_g0.25/additive-amplitude/seed00/t100,4.996003610813204e-16,0,1e-10,1,largest absolute error over the points
+infogain_linalg_failures,interaction_g0.25,0,0,0,1,
+runs_failed,interaction_g0.50,0,0,0,1,runs refused on loading are not counted here but in inventory
+sobol_exact_share_zero,interaction_g0.50,0,0,0,1,"coordinates of BO queries at exactly 0 or 1, 10 runs"
+otsd_shared_design,interaction_g0.50,0.0,0,1e-12,1,"largest spread over the methods of a seed, 10 seeds"
+sobol_otsd_norm_below_one,interaction_g0.50,0.05956338336910267,< 1,,1,"largest at the last iteration, 10 runs"
+native_median_matches_coords,interaction_g0.50/additive-amplitude/seed00/t100,0.0,0,1e-09,1,largest relative error over the coordinates
+native_median_matches_coords,interaction_g0.50/additive-amplitude/seed01/t100,0.0,0,1e-09,1,largest relative error over the coordinates
+native_median_matches_coords,interaction_g0.50/additive-amplitude/seed02/t100,0.0,0,1e-09,1,largest relative error over the coordinates
+runs_failed,interaction_g0.50,0,0,0,1,runs refused on loading are not counted here but in inventory
+kernel_diag_matches,interaction_g0.50/additive-amplitude/seed00/t100,1.4432899320127035e-15,0,1e-10,1,largest absolute error over the points
+infogain_linalg_failures,interaction_g0.50,0,0,0,1,
+runs_failed,interaction_g0.75,0,0,0,1,runs refused on loading are not counted here but in inventory
+sobol_exact_share_zero,interaction_g0.75,0,0,0,1,"coordinates of BO queries at exactly 0 or 1, 10 runs"
+otsd_shared_design,interaction_g0.75,0.0,0,1e-12,1,"largest spread over the methods of a seed, 10 seeds"
+sobol_otsd_norm_below_one,interaction_g0.75,0.05956338336910267,< 1,,1,"largest at the last iteration, 10 runs"
+native_median_matches_coords,interaction_g0.75/additive-amplitude/seed00/t100,0.0,0,1e-09,1,largest relative error over the coordinates
+native_median_matches_coords,interaction_g0.75/additive-amplitude/seed01/t100,0.0,0,1e-09,1,largest relative error over the coordinates
+native_median_matches_coords,interaction_g0.75/additive-amplitude/seed02/t100,0.0,0,1e-09,1,largest relative error over the coordinates
+runs_failed,interaction_g0.75,0,0,0,1,runs refused on loading are not counted here but in inventory
+kernel_diag_matches,interaction_g0.75/additive-amplitude/seed00/t100,8.43769498715119e-15,0,1e-10,1,largest absolute error over the points
+infogain_linalg_failures,interaction_g0.75,0,0,0,1,
+runs_failed,rover,0,0,0,1,runs refused on loading are not counted here but in inventory
+sobol_exact_share_zero,rover,0,0,0,1,"coordinates of BO queries at exactly 0 or 1, 5 runs"
+otsd_shared_design,rover,0.0,0,1e-12,1,"largest spread over the methods of a seed, 5 seeds"
+sobol_otsd_norm_below_one,rover,0.05919466617752554,< 1,,1,"largest at the last iteration, 5 runs"
+native_median_matches_coords,rover/additive-amplitude/seed00/t100,0.0,0,1e-09,1,largest relative error over the coordinates
+native_median_matches_coords,rover/additive-amplitude/seed01/t100,0.0,0,1e-09,1,largest relative error over the coordinates
+native_median_matches_coords,rover/additive-amplitude/seed02/t100,0.0,0,1e-09,1,largest relative error over the coordinates
+runs_failed,mopta08,0,0,0,1,runs refused on loading are not counted here but in inventory
+sobol_exact_share_zero,mopta08,0,0,0,1,"coordinates of BO queries at exactly 0 or 1, 5 runs"
+otsd_shared_design,mopta08,0.0,0,1e-12,1,"largest spread over the methods of a seed, 5 seeds"
+sobol_otsd_norm_below_one,mopta08,0.0596518401530676,< 1,,1,"largest at the last iteration, 5 runs"
+native_median_matches_coords,mopta08/additive-amplitude/seed00/t100,0.0,0,1e-09,1,largest relative error over the coordinates
+native_median_matches_coords,mopta08/additive-amplitude/seed01/t100,0.0,0,1e-09,1,largest relative error over the coordinates
+native_median_matches_coords,mopta08/additive-amplitude/seed02/t100,0.0,0,1e-09,1,largest relative error over the coordinates
+runs_failed,lasso-dna,0,0,0,1,runs refused on loading are not counted here but in inventory
+sobol_exact_share_zero,lasso-dna,0,0,0,1,"coordinates of BO queries at exactly 0 or 1, 5 runs"
+otsd_shared_design,lasso-dna,0.0,0,1e-12,1,"largest spread over the methods of a seed, 5 seeds"
+sobol_otsd_norm_below_one,lasso-dna,0.05941534171752665,< 1,,1,"largest at the last iteration, 5 runs"
+native_median_matches_coords,lasso-dna/additive-amplitude/seed00/t100,0.0,0,1e-09,1,largest relative error over the coordinates
+native_median_matches_coords,lasso-dna/additive-amplitude/seed01/t100,0.0,0,1e-09,1,largest relative error over the coordinates
+native_median_matches_coords,lasso-dna/additive-amplitude/seed02/t100,0.0,0,1e-09,1,largest relative error over the coordinates
+diagnostics_table,additive-amplitude/share_excluded,1.0,1.0,0.0005,1,14400 fits; judged if both cells have 14400
+diagnostics_table,additive-amplitude/median_r_hat_max,1.5108328042475518,1.511,0.0005,1,14400 fits; judged if both cells have 14400
+diagnostics_table,additive-amplitude/median_n_eff_min,5.862788379016315,5.9,0.05,1,14400 fits; judged if both cells have 14400
+diagnostics_table,additive-amplitude/share_at_cap,0.9972222222222222,0.997,0.0005,1,14400 fits; judged if both cells have 14400
+diagnostics_table,product-lengthscale/share_excluded,0.5117361111111111,0.512,0.0005,1,14400 fits; judged if both cells have 14400
+diagnostics_table,product-lengthscale/median_r_hat_max,1.0949724478894727,1.095,0.0005,1,14400 fits; judged if both cells have 14400
+diagnostics_table,product-lengthscale/median_n_eff_min,23.938486431372695,23.9,0.05,1,14400 fits; judged if both cells have 14400
+diagnostics_table,product-lengthscale/share_at_cap,0.949375,0.949,0.0005,1,14400 fits; judged if both cells have 14400
+final_regret_table,aligned3/additive-amplitude,0.0003,0.0003,0.005 relative,1,"median over 10 of 10 seeds, to four decimals"
+final_regret_table,aligned3/additive-lengthscale,0.0002,0.0002,0.005 relative,1,"median over 10 of 10 seeds, to four decimals"
+final_regret_table,aligned3/product-amplitude,0.0001,0.0001,0.005 relative,1,"median over 10 of 10 seeds, to four decimals"
+final_regret_table,aligned3/product-lengthscale,0.0012,0.0012,0.005 relative,1,"median over 10 of 10 seeds, to four decimals"
+final_regret_table,aligned3/dsp_map,0.0004,0.0004,0.005 relative,1,"median over 10 of 10 seeds, to four decimals"
+final_regret_table,aligned3/oracle_S,0.0033,0.0033,0.005 relative,1,"median over 10 of 10 seeds, to four decimals"
+final_regret_table,aligned3/sobol,0.3591,0.3591,0.005 relative,1,"median over 10 of 10 seeds, to four decimals"
+final_regret_table,aligned10/additive-amplitude,0.0273,0.0273,0.005 relative,1,"median over 10 of 10 seeds, to four decimals"
+final_regret_table,aligned10/additive-lengthscale,0.0323,0.0323,0.005 relative,1,"median over 10 of 10 seeds, to four decimals"
+final_regret_table,aligned10/product-amplitude,0.0653,0.0653,0.005 relative,1,"median over 10 of 10 seeds, to four decimals"
+final_regret_table,aligned10/product-lengthscale,0.2887,0.2887,0.005 relative,1,"median over 10 of 10 seeds, to four decimals"
+final_regret_table,aligned10/dsp_map,0.2815,0.2815,0.005 relative,1,"median over 10 of 10 seeds, to four decimals"
+final_regret_table,aligned10/oracle_S,0.4291,0.4291,0.005 relative,1,"median over 10 of 10 seeds, to four decimals"
+final_regret_table,aligned10/sobol,2.2773,2.2773,0.005 relative,1,"median over 10 of 10 seeds, to four decimals"
+inventory_complete,synthetic,560,560,0,1,560 complete of the 560 runs this merge covers
+inventory_complete,bencher,90,90,0,1,90 complete of the 90 runs this merge covers

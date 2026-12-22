@@ -1,0 +1,13 @@
+{
+  "snapshot": "sagp_analysis/r2d2/2026-10-02-1420",
+  "report": "sagp_analysis/r2d2/2026-10-02-1420/REPORT.md",
+  "tables": "sagp_analysis/r2d2/2026-10-02-1420/tables",
+  "thesis_table": "docs/thesis/tables/study_twins.tex",
+  "n_tables": 66,
+  "labels": [
+    "subsec:exp-r2d2",
+    "tab:exp-twins",
+    "fig:exp-twin-over-t",
+    "fig:exp-allocation"
+  ]
+}
