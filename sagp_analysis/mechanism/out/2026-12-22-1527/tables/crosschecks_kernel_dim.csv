@@ -1,0 +1,12 @@
+check,scope,value,expected,tolerance,passed,note
+prior_offdiag_within_stored_range,additive-amplitude/D100/n20,0.2740549563253245,0.1766 to 0.3219,,,"exploratory and informational, not an identity, so not judged: the stored fits are conditioned on data and the prior draws are not; expected is the range of the 80 stored fits at t = 20, all families"
+prior_offdiag_within_stored_range,additive-lengthscale/D100/n20,0.20585909626260585,0.2359 to 0.3719,,,"exploratory and informational, not an identity, so not judged: the stored fits are conditioned on data and the prior draws are not; expected is the range of the 80 stored fits at t = 20, all families"
+prior_offdiag_within_stored_range,product-amplitude/D100/n20,0.020336573406028964,0.05778 to 0.1031,,,"exploratory and informational, not an identity, so not judged: the stored fits are conditioned on data and the prior draws are not; expected is the range of the 80 stored fits at t = 20, all families"
+prior_offdiag_within_stored_range,product-lengthscale/D100/n20,0.0445197917466743,0.01319 to 0.08226,,,"exploratory and informational, not an identity, so not judged: the stored fits are conditioned on data and the prior draws are not; expected is the range of the 80 stored fits at t = 20, all families"
+dense_collapse,product-lengthscale/dense/ell0=0.1/D1000/n100,1.0,above 0.99,,1,share of off-diagonal entries below 1e-8 of the mean diagonal
+additive_ratio_flat_in_D,additive-amplitude/sparse/ell0=0.5/D10/n100,0.33450969111286577,0.346,0.03,1,off-diagonal sd over mean diagonal against sqrt(0.60 / 5)
+additive_ratio_flat_in_D,additive-amplitude/sparse/ell0=0.5/D1000/n100,0.32851945392443227,0.346,0.03,1,off-diagonal sd over mean diagonal against sqrt(0.60 / 5)
+prior_draws_not_finite,additive-amplitude,0,,,,"of 2240 prior draws; the kernel matrix overflows or has no factorization in floating point, and the draw is left out of the medians of the quantities concerned"
+prior_draws_not_finite,additive-lengthscale,0,,,,"of 2240 prior draws; the kernel matrix overflows or has no factorization in floating point, and the draw is left out of the medians of the quantities concerned"
+prior_draws_not_finite,product-amplitude,0,,,,"of 2240 prior draws; the kernel matrix overflows or has no factorization in floating point, and the draw is left out of the medians of the quantities concerned"
+prior_draws_not_finite,product-lengthscale,0,,,,"of 2240 prior draws; the kernel matrix overflows or has no factorization in floating point, and the draw is left out of the medians of the quantities concerned"

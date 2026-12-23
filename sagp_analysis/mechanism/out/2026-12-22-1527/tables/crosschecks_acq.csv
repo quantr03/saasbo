@@ -1,0 +1,6 @@
+check,scope,value,expected,tolerance,passed,note
+acq_value_matches_log,same device,1.787543598753347e-10,0,1e-06,1,"largest over 967 replays, at aligned3/oracle_S/seed01/t199; difference relative to max(1, |logged value|); 0 replays without a finite logged value left out"
+acq_value_matches_log,another device,4.1138376772290995e-12,0,0.0001,1,"largest over 949 replays, at aligned3/product-lengthscale/seed01/t199; difference relative to max(1, |logged value|); 0 replays without a finite logged value left out"
+replays_found,all,1916,1916,0,1,"4 t not expected, as the run's fit raised"
+gradient_identity,all,9.611936863587892e-12,0,1e-08,1,"largest over 1916 replays, at interaction_g0.75/additive-amplitude/seed00/t199; the draws' weighted gradients against their sum, relative to the largest gradient"
+oracle_gradient_zero_off_S,oracle_S,0.0,0,0,1,"largest over 320 replays, at aligned3/oracle_S/seed00/t20; absolute gradient at the stored query outside S"
