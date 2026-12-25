@@ -288,8 +288,7 @@ def test_main_runs_a_task_at_the_tasks_own_dimension(tmp_path, monkeypatch):
 
 
 def test_the_work_lists_are_the_design_once(repo_root):
-    """`slurm/bencher_work/*.txt` together: four cells x three tasks x seeds 0-4, and the two
-    product cells on svm (added 2026-12-25), each run once.
+    """`slurm/bencher_work/*.txt` together: four cells x four tasks x seeds 0-4, each run once.
 
     Two processes on one run directory corrupt it, and a mistyped cell or task costs a GPU task its
     start-up, so the lists are checked here rather than on the cluster.
@@ -302,7 +301,7 @@ def test_the_work_lists_are_the_design_once(repo_root):
                 cell, task, seed = line.split()
                 runs.append((cell, task, int(seed)))
     cells = ["additive/amplitude", "additive/lengthscale", "product/amplitude", "product/lengthscale"]
-    design = {(c, t, s) for c in cells for t in ("mopta08", "lasso-dna", "rover") for s in range(5)}
-    design |= {(c, "svm", s) for c in ("product/amplitude", "product/lengthscale") for s in range(5)}
-    assert len(runs) == len(set(runs)) == 70
+    tasks = ("mopta08", "lasso-dna", "rover", "svm")
+    design = {(c, t, s) for c in cells for t in tasks for s in range(5)}
+    assert len(runs) == len(set(runs)) == 80
     assert set(runs) == design

@@ -1,0 +1,16 @@
+# Bencher task svm (388-d): the two additive cells x seeds 0-4 = 10 runs, added on 2026-12-25 after
+# slurm/bencher_work/svm.txt (the product cells) was already running, and submitted at a lower
+# priority than it (--nice). One Slurm task per cell, five runs each. Submit from the checkout with
+# TMPDIR unset:
+#   bash slurm/submit_chain.sh slurm/bencher_packed.sbatch 3 --nice=1000 \
+#       --export=ALL,REPO=$PWD,WORK=slurm/bencher_work/svm_additive.txt,K=5 --array=0-1
+additive/lengthscale svm 0
+additive/lengthscale svm 1
+additive/lengthscale svm 2
+additive/lengthscale svm 3
+additive/lengthscale svm 4
+additive/amplitude svm 0
+additive/amplitude svm 1
+additive/amplitude svm 2
+additive/amplitude svm 3
+additive/amplitude svm 4
