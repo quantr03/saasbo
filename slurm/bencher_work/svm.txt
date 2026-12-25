@@ -1,0 +1,16 @@
+# Bencher task svm (388-d), added 2026-12-25, for slurm/bencher_packed.sbatch: the two product
+# cells x seeds 0-4 = 10 runs (the additive cells are not run on this task). The references are
+# slurm/bencher_refs.sbatch --array=30-39. One Slurm task per cell, five runs each, so the runs of
+# a task end together. Submit from the checkout with TMPDIR unset:
+#   bash slurm/submit_chain.sh slurm/bencher_packed.sbatch 3 \
+#       --export=ALL,REPO=$PWD,WORK=slurm/bencher_work/svm.txt,K=5 --array=0-1
+product/lengthscale svm 0
+product/lengthscale svm 1
+product/lengthscale svm 2
+product/lengthscale svm 3
+product/lengthscale svm 4
+product/amplitude svm 0
+product/amplitude svm 1
+product/amplitude svm 2
+product/amplitude svm 3
+product/amplitude svm 4

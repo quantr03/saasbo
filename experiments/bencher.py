@@ -32,7 +32,7 @@ import numpy as np
 from synthobj.objective import BOX_TOL
 
 # The tasks the study runs, and their dimensions (the service does not report them).
-BENCHER_TASKS: dict[str, int] = {"mopta08": 124, "lasso-dna": 180, "rover": 60}
+BENCHER_TASKS: dict[str, int] = {"mopta08": 124, "lasso-dna": 180, "rover": 60, "svm": 388}
 # The tasks that do not return the same value twice. Measured with this module's probe on Triton
 # (2026-12-15): mopta08 and lasso-dna repeat exactly; rover's two values at the midpoint, near 18,
 # differ by about 2e-3. Its noise level is not known, so its label is NaN and not 0, and its

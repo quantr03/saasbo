@@ -25,7 +25,9 @@ set -eo pipefail
 REPO="${REPO:-$WRKDIR/saasbo}"
 OUT="${OUT:-runs_bencher/}"
 T="${T:-200}"
-TASKS=(mopta08 lasso-dna rover)
+# svm was added on 2026-12-25 as a fourth task: its ten runs are --array=30-39. The default array
+# stays 0-29, the three tasks of the first campaign.
+TASKS=(mopta08 lasso-dna rover svm)
 REFS=(sobol dsp_map)
 
 # One core for the run: torch reads OMP_NUM_THREADS at start-up and XLA reads XLA_FLAGS; both must
