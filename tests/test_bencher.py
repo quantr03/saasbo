@@ -22,10 +22,14 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import experiments.run_bo
+import sagp.gp
 from experiments import bencher
-from experiments.bencher import BENCHER_TASKS, BencherObjective
+from experiments.bencher import BENCHER_R2D2, BENCHER_TASKS, BencherObjective
 from experiments.run_bo import main as run_bo_main
-from experiments.run_bo import run
+from experiments.run_bo import run, surrogate_for
+from experiments.runlog import RunConfig
+from sagp.gp import CELLS, NUTSConfig
 
 _D = 5
 # The loop tests' reduced maximizer and budget, as in tests/test_run_bo.py.
@@ -243,6 +247,76 @@ def test_a_model_run_records_unknowns_and_resumes(tmp_path):
     assert math.isnan(labels["f_star"]) and math.isnan(labels["gamma"])
 
 
+# --- the R2-D2 cells' constants ---
+
+
+def _fit_arguments(monkeypatch, family: str, method: str, **settings) -> dict:
+    """The keyword arguments `surrogate_for` hands `fit` for this family and method."""
+    seen = {}
+    monkeypatch.setattr(experiments.run_bo, "fit", lambda X, z, seed, **kwargs: seen.update(kwargs))
+    cfg = RunConfig(family=family, seed=0, D=_D, method=method, T=10, n_init=_N_INIT, **settings)
+    surrogate_for(cfg, labels=None)(None, None, 0)
+    return seen
+
+
+@pytest.mark.parametrize("task", sorted(BENCHER_R2D2))
+@pytest.mark.parametrize("method", [f"{s}/{p}_r2d2" for s, p in CELLS if not p.endswith("_r2d2")])
+def test_an_r2d2_cell_on_a_task_takes_the_tasks_constants(monkeypatch, task, method):
+    a, b, k = BENCHER_R2D2[task]
+    library = CELLS[tuple(method.split("/"))]
+    seen = _fit_arguments(monkeypatch, task, method)
+    model = seen["cell"].pyro_model
+    assert (model.r2d2_a, model.r2d2_b, seen["alpha"]) == (a, b, k)
+    assert issubclass(model, library.pyro_model) and seen["cell"].key == library.key
+    assert (library.pyro_model.r2d2_a, library.pyro_model.r2d2_b) == (sagp.gp.R2D2_A, sagp.gp.R2D2_B)
+
+
+def test_the_constants_reach_only_r2d2_cells_on_tasks_and_alpha_can_still_be_set(monkeypatch):
+    seen = _fit_arguments(monkeypatch, "rover", "product/amplitude")
+    assert seen["cell"] is CELLS[("product", "amplitude")] and seen["alpha"] is None
+    seen = _fit_arguments(monkeypatch, "aligned10", "product/amplitude_r2d2")
+    assert seen["cell"] is CELLS[("product", "amplitude_r2d2")] and seen["alpha"] is None
+    seen = _fit_arguments(monkeypatch, "rover", "product/amplitude_r2d2", alpha=0.25)
+    assert seen["alpha"] == 0.25 and seen["cell"].pyro_model.r2d2_a == BENCHER_R2D2["rover"][0]
+
+
+def test_every_task_has_constants_in_the_calibrations_region():
+    assert set(BENCHER_R2D2) == set(BENCHER_TASKS) - {"toy"}
+    for task, (a, b, k) in BENCHER_R2D2.items():
+        assert a >= 0.5 and b >= 0.5 and k <= 0.5 and a <= k * BENCHER_TASKS[task]
+
+
+def test_an_r2d2_run_on_a_task_samples_under_the_tasks_constants(tmp_path, monkeypatch):
+    """The whole path once: a real NUTS fit of an R2-D2 cell whose prior block is handed the
+    task's (a, b, k), not the library's."""
+    monkeypatch.setitem(BENCHER_R2D2, "toy", (0.9, 1.1, 0.4))
+    seen = []
+    sample = sagp.gp.r2d2.sample_log_theta
+
+    def spy(dim, **kwargs):
+        seen.append((dim, kwargs["a"], kwargs["b"], kwargs["k"]))
+        return sample(dim, **kwargs)
+
+    monkeypatch.setattr(sagp.gp.r2d2, "sample_log_theta", spy)
+    run_dir = run(
+        BencherObjective("toy", seed=0, evaluate=Bowl()), "product/lengthscale_r2d2", seed=0,
+        T=_N_INIT + 1, n_init=_N_INIT, out_dir=tmp_path,
+        nuts=NUTSConfig(num_warmup=8, num_samples=8, thinning=4), **_LOOP_KW,
+    )
+    assert seen and set(seen) == {(_D, 0.9, 1.1, 0.4)}
+    assert [int(row["t"]) for row in _read_rows(run_dir / "iterations.csv")] == [_N_INIT]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("task", sorted(BENCHER_R2D2))
+def test_the_constants_are_the_calibration_at_the_tasks_dimension(task):
+    """`BENCHER_R2D2` is `calibrate`'s point C_untied at the task's D (minutes per task)."""
+    from experiments.r2d2_prior_study import CalibrationConfig, calibrate
+
+    point = calibrate(CalibrationConfig(dim=BENCHER_TASKS[task]))["C_untied"]
+    assert (point["a"], point["b"], point["k"]) == pytest.approx(BENCHER_R2D2[task], rel=1e-9)
+
+
 # --- the command line ---
 
 
@@ -288,7 +362,8 @@ def test_main_runs_a_task_at_the_tasks_own_dimension(tmp_path, monkeypatch):
 
 
 def test_the_work_lists_are_the_design_once(repo_root):
-    """`slurm/bencher_work/*.txt` together: four cells x four tasks x seeds 0-4, each run once.
+    """`slurm/bencher_work/*.txt` together: four cells x four tasks x seeds 0-4, and their four
+    R2-D2 twins on the first three tasks, each run once.
 
     Two processes on one run directory corrupt it, and a mistyped cell or task costs a GPU task its
     start-up, so the lists are checked here rather than on the cluster.
@@ -303,5 +378,6 @@ def test_the_work_lists_are_the_design_once(repo_root):
     cells = ["additive/amplitude", "additive/lengthscale", "product/amplitude", "product/lengthscale"]
     tasks = ("mopta08", "lasso-dna", "rover", "svm")
     design = {(c, t, s) for c in cells for t in tasks for s in range(5)}
-    assert len(runs) == len(set(runs)) == 80
+    design |= {(f"{c}_r2d2", t, s) for c in cells for t in tasks[:3] for s in range(5)}
+    assert len(runs) == len(set(runs)) == 140
     assert set(runs) == design

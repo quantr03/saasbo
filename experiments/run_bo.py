@@ -22,7 +22,7 @@ from pathlib import Path
 import numpy as np
 
 import sagp.bo
-from experiments.bencher import BENCHER_TASKS, BencherObjective
+from experiments.bencher import BENCHER_R2D2, BENCHER_TASKS, BencherObjective
 from experiments.runlog import RunConfig, RunLogger, config_hash, run_dir_for
 from sagp.bo import BOState, initial_design, propose_ei
 from sagp.gp import ALPHA_AMPLITUDE, ALPHA_LENGTHSCALE, CELLS, R2D2_K, NUTSConfig, fit
@@ -61,12 +61,21 @@ def surrogate_for(cfg: RunConfig, labels: object) -> Callable[..., object] | Non
         active = np.asarray(labels.S)
         return lambda X, z, seed: fit_map(X, z, active=active)
     cell = CELLS[tuple(cfg.method.split("/"))]
+    alpha = cfg.alpha
+    if cell.prior.endswith("_r2d2") and cfg.family in BENCHER_R2D2:
+        # The library's R2-D2 constants are calibrated at D = 100; a bencher task takes its own
+        # (`BENCHER_R2D2`). The prior block reads a and b as class attributes, so a subclass
+        # carries them, and k is the cell's `alpha` unless the run sets one.
+        a, b, k = BENCHER_R2D2[cfg.family]
+        model = type(cell.pyro_model.__name__, (cell.pyro_model,), {"r2d2_a": a, "r2d2_b": b})
+        cell = dataclasses.replace(cell, pyro_model=model)
+        alpha = k if alpha is None else alpha
     return lambda X, z, seed: fit(
         X,
         z,
         seed,
         cell=cell,
-        alpha=cfg.alpha,
+        alpha=alpha,
         fixed_noise=cfg.fixed_noise,
         nuts=cfg.nuts,
         thresholds=cfg.thresholds,

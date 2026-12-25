@@ -38,6 +38,21 @@ BENCHER_TASKS: dict[str, int] = {"mopta08": 124, "lasso-dna": 180, "rover": 60, 
 # differ by about 2e-3. Its noise level is not known, so its label is NaN and not 0, and its
 # `best_f` is the best of noisy observations.
 _STOCHASTIC: frozenset[str] = frozenset({"rover"})
+# The R2-D2 cells' constants (a, b, k) at each task's dimension. `sagp.gp`'s own (R2D2_A, R2D2_B,
+# R2D2_K) are calibrated at D = 100 and are wrong elsewhere: at D = 180 they put the prior median
+# of the active count at 41 where the half-Cauchy cells have 67. These are the same rule at the
+# task's D -- `experiments.r2d2_prior_study.calibrate(CalibrationConfig(dim=D))`, point C_untied:
+# the half-Cauchy cells' count median matched exactly, the quartile residual minimised over
+# a, b >= 0.5 and k <= 1/2 -- computed on 2026-12-25 (at dim=100 the search returns the library's
+# constants to the last digit). Quartiles of the count, R2-D2 against half-Cauchy: 8/22/37 against
+# 10/22/39 at D = 60, 17/46/76 against 21/46/80 at 124, 26/67/112 against 30/67/116 at 180, and
+# 58/143/242 against 65/143/249 at 388.
+BENCHER_R2D2: dict[str, tuple[float, float, float]] = {
+    "rover": (1.215558146251367, 0.9102755073167429, 0.5),
+    "mopta08": (1.75, 0.7527442977589996, 0.48693861138535305),
+    "lasso-dna": (2.275746338386083, 0.7288643395945543, 0.4986338444578878),
+    "svm": (4.0820393249936915, 0.6785768360981096, 0.4984757572529973),
+}
 
 
 def _connect() -> Callable[[str, np.ndarray], float]:

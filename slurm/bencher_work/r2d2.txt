@@ -1,0 +1,68 @@
+# The four R2-D2 twins on rover (60-d), mopta08 (124-d) and lasso-dna (180-d), seeds 0-4: 60 runs,
+# added 2026-12-25. Each run pairs with the half-Cauchy run of the same cell, task and seed (same
+# initial design). The cells take the task's own R2-D2 constants (experiments.bencher.BENCHER_R2D2),
+# not the library's, which are calibrated at D = 100. Ordered by cell, task, seed, so with K=5 a
+# Slurm task is the five seeds of one (cell, task) and its runs end together: twelve tasks.
+# Submit from the checkout with TMPDIR unset:
+#   bash slurm/submit_chain.sh slurm/bencher_packed.sbatch 2 --mem=160G \
+#       --export=ALL,REPO=$PWD,WORK=slurm/bencher_work/r2d2.txt,K=5 --array=0-11
+product/lengthscale_r2d2 rover 0
+product/lengthscale_r2d2 rover 1
+product/lengthscale_r2d2 rover 2
+product/lengthscale_r2d2 rover 3
+product/lengthscale_r2d2 rover 4
+product/lengthscale_r2d2 mopta08 0
+product/lengthscale_r2d2 mopta08 1
+product/lengthscale_r2d2 mopta08 2
+product/lengthscale_r2d2 mopta08 3
+product/lengthscale_r2d2 mopta08 4
+product/lengthscale_r2d2 lasso-dna 0
+product/lengthscale_r2d2 lasso-dna 1
+product/lengthscale_r2d2 lasso-dna 2
+product/lengthscale_r2d2 lasso-dna 3
+product/lengthscale_r2d2 lasso-dna 4
+product/amplitude_r2d2 rover 0
+product/amplitude_r2d2 rover 1
+product/amplitude_r2d2 rover 2
+product/amplitude_r2d2 rover 3
+product/amplitude_r2d2 rover 4
+product/amplitude_r2d2 mopta08 0
+product/amplitude_r2d2 mopta08 1
+product/amplitude_r2d2 mopta08 2
+product/amplitude_r2d2 mopta08 3
+product/amplitude_r2d2 mopta08 4
+product/amplitude_r2d2 lasso-dna 0
+product/amplitude_r2d2 lasso-dna 1
+product/amplitude_r2d2 lasso-dna 2
+product/amplitude_r2d2 lasso-dna 3
+product/amplitude_r2d2 lasso-dna 4
+additive/lengthscale_r2d2 rover 0
+additive/lengthscale_r2d2 rover 1
+additive/lengthscale_r2d2 rover 2
+additive/lengthscale_r2d2 rover 3
+additive/lengthscale_r2d2 rover 4
+additive/lengthscale_r2d2 mopta08 0
+additive/lengthscale_r2d2 mopta08 1
+additive/lengthscale_r2d2 mopta08 2
+additive/lengthscale_r2d2 mopta08 3
+additive/lengthscale_r2d2 mopta08 4
+additive/lengthscale_r2d2 lasso-dna 0
+additive/lengthscale_r2d2 lasso-dna 1
+additive/lengthscale_r2d2 lasso-dna 2
+additive/lengthscale_r2d2 lasso-dna 3
+additive/lengthscale_r2d2 lasso-dna 4
+additive/amplitude_r2d2 rover 0
+additive/amplitude_r2d2 rover 1
+additive/amplitude_r2d2 rover 2
+additive/amplitude_r2d2 rover 3
+additive/amplitude_r2d2 rover 4
+additive/amplitude_r2d2 mopta08 0
+additive/amplitude_r2d2 mopta08 1
+additive/amplitude_r2d2 mopta08 2
+additive/amplitude_r2d2 mopta08 3
+additive/amplitude_r2d2 mopta08 4
+additive/amplitude_r2d2 lasso-dna 0
+additive/amplitude_r2d2 lasso-dna 1
+additive/amplitude_r2d2 lasso-dna 2
+additive/amplitude_r2d2 lasso-dna 3
+additive/amplitude_r2d2 lasso-dna 4
